@@ -1,71 +1,152 @@
 import pool from "../db/pool.db";
-import {AppError} from "../util/app.error";
+import { AppError } from "../util/app.error";
 import logger from "../util/logger";
+import {
+    Homework,
+    HomeworkCreationInput,
+    HomeworkGetInput,
+    HomeworkRemovalInput,
+    HomeworkUpdateInput
+} from "../types/homework.types";
+import { QueryResult } from "pg";
 
-async function create(data: any) {
-    const { subjectId } = data.body;
-    const date = data.date;
-    const userId= data.userId;
+async function create(data: HomeworkCreationInput): Promise<Homework> {
+    const { subjectId, date, userId } = data;
 
-    if (!subjectId || !date) throw new AppError("No data provided!", 400);
+    if (!subjectId || !date || !userId) {
+        throw new AppError("Please provide a subject and date!", 400);
+    }
 
-    const query = `INSERT INTO homework (owner, subject, dueto) VALUES ($1, $2, $3) RETURNING subject, dueto`;
+    const query = `
+        INSERT INTO homework (owner, subject, dueto)
+        VALUES ($1, $2, $3)
+        RETURNING id, owner, subject, dueto
+    `;
+
     try {
-        const result = await pool.query(query, [userId, subjectId, date]);
-        if (result.rowCount == 0 || result.rowCount == null) throw new AppError("Internal Server Error", 500);
+        const result: QueryResult<Homework> = await pool.query(query, [
+            userId,
+            subjectId,
+            date
+        ]);
+
+        if (result.rowCount !== 1) {
+            throw new AppError("Could not create homework!", 500);
+        }
 
         return result.rows[0];
-    } catch (err) {
+    } catch (err: any) {
+        if (err instanceof AppError) {
+            throw err;
+        }
+
+        if (err.code === "23503") {
+            throw new AppError("Subject or user not found!", 404);
+        }
+
         logger.error(err);
         throw new AppError("Internal Server Error", 500);
     }
 }
 
-async function remove(data: any) {
-    const { homeworkId } = data.body;
-    const userId = data.userId;
-    if (!homeworkId) throw new AppError("No homework id provided!", 400)
+async function remove(data: HomeworkRemovalInput): Promise<Homework> {
+    const { homeworkId, userId } = data;
 
-    const query = `DELETE FROM homework WHERE id = $1 AND owner = $2 RETURNING id, subject, dueto`;
+    if (!homeworkId) {
+        throw new AppError("No homework ID provided!", 400);
+    }
+
+    const query = `
+        DELETE FROM homework
+        WHERE id = $1 AND owner = $2
+        RETURNING id, owner, subject, dueto
+    `;
+
     try {
-        const result = await pool.query(query, [homeworkId, userId]);
-        if (result.rowCount == 0 || result.rowCount == null) throw new AppError("No matching homework found!", 400);
+        const result: QueryResult<Homework> = await pool.query(query, [
+            homeworkId,
+            userId
+        ]);
+
+        if (result.rowCount !== 1) {
+            throw new AppError("No matching homework found!", 404);
+        }
 
         return result.rows[0];
     } catch (err) {
+        if (err instanceof AppError) {
+            throw err;
+        }
+
         logger.error(err);
         throw new AppError("Internal Server Error", 500);
     }
 }
 
-async function edit(data: any) {
-    const { homeworkId, subjectId } = data.body;
-    const date = data.date;
-    const userId = data.userId;
-    if (!homeworkId || !subjectId || !date) throw new AppError("No data provided!", 400)
+async function edit(data: HomeworkUpdateInput): Promise<Homework> {
+    const { homeworkId, subjectId, date, userId } = data;
 
-    const query = `UPDATE homework SET subject = $1, dueto = $2 WHERE id = $3 AND owner = $4 RETURNING id, subject, dueto`;
+    if (!homeworkId || !subjectId || !date) {
+        throw new AppError("Please provide a homework ID, subject, and date!", 400);
+    }
+
+    const query = `
+        UPDATE homework
+        SET subject = $1, dueto = $2
+        WHERE id = $3 AND owner = $4
+        RETURNING id, owner, subject, dueto
+    `;
+
     try {
-        const result = await pool.query(query, [subjectId, date, homeworkId, userId]);
-        if (result.rowCount == 0 || result.rowCount == null) throw new AppError("No matching homework found!", 400);
+        const result: QueryResult<Homework> = await pool.query(query, [
+            subjectId,
+            date,
+            homeworkId,
+            userId
+        ]);
+
+        if (result.rowCount !== 1) {
+            throw new AppError("No matching homework found!", 404);
+        }
 
         return result.rows[0];
-    } catch (err) {
+    } catch (err: any) {
+        if (err instanceof AppError) {
+            throw err;
+        }
+
+        if (err.code === "23503") {
+            throw new AppError("Subject not found!", 404);
+        }
+
         logger.error(err);
         throw new AppError("Internal Server Error", 500);
     }
 }
 
-async function get(data: any) {
-    const userId = data.userId;
+async function get(data: HomeworkGetInput): Promise<Homework[]> {
+    const query = `
+        SELECT id, owner, subject, dueto
+        FROM homework
+        WHERE owner = $1
+        ORDER BY dueto ASC
+    `;
 
-    const query = 'SELECT * FROM homework WHERE owner = $1';
     try {
-        const result = await pool.query(query, [userId]);
-        if (result.rowCount == 0 || result.rowCount == null) throw new AppError("No homework found!", 404);
+        const result: QueryResult<Homework> = await pool.query(query, [
+            data.userId
+        ]);
+
+        if (result.rowCount === 0) {
+            throw new AppError("No homework found!", 404);
+        }
 
         return result.rows;
     } catch (err) {
+        if (err instanceof AppError) {
+            throw err;
+        }
+
         logger.error(err);
         throw new AppError("Internal Server Error", 500);
     }
@@ -76,4 +157,4 @@ export = {
     remove,
     edit,
     get
-}
+};

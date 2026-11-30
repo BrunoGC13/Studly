@@ -6,6 +6,7 @@ import apiLog from "./middleware/log";
 import {errorHandler} from "./middleware/error";
 import path from 'path';
 import { rateLimit } from 'express-rate-limit';
+import multer from "multer";
 
 const app = express();
 
