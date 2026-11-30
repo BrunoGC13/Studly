@@ -3,15 +3,15 @@ import jwt, {JwtPayload} from 'jsonwebtoken';
 import {resConstructor} from "../util/res.constructor";
 
 export interface AuthRequest extends Request {
-    userId?: string
+    userId: number
 }
 
 interface TokenPayload extends JwtPayload {
-    userId: string
+    userId: number
 }
 
 export const authenticateToken = (
-    req: AuthRequest,
+    req: Request,
     res: Response,
     next: NextFunction
 ) => {

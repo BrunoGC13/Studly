@@ -16,7 +16,7 @@ router.post("/upload", authenticateToken, validate(WorksheetUploadSchema), async
         req,
         false,
         true,
-        "Succesfully uploaded worksheet!",
+        "Successfully uploaded worksheet!",
         201,
         {
             data: result
