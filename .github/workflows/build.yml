@@ -8,7 +8,6 @@ concurrency:
   group: release-main
   cancel-in-progress: false
 
-
 on:
   push:
     branches:
@@ -17,6 +16,7 @@ on:
 jobs:
   build:
     runs-on: self-hosted
+
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -27,23 +27,46 @@ jobs:
           node-version: '26'
 
       - name: Install dependencies
-        run: npm i
+        run: npm install
 
       - name: Build
-        run: |
-          ./scripts/build.sh
+        run: ./scripts/build.sh
 
-      - name: Create release
+      - name: Create release version
         id: version
         run: |
           VERSION="1.0.${GITHUB_RUN_NUMBER}"
           TAG="v${VERSION}"
-          
+
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
           echo "Building version: ${VERSION}"
           echo "Using tag: ${TAG}"
+
+      - name: Create ZIP archive
+        run: |
+          if [ ! -d "dist" ]; then
+            echo "Error: dist directory does not exist!"
+            exit 1
+          fi
+
+          if [ -z "$(find dist -type f -print -quit)" ]; then
+            echo "Error: dist directory is empty!"
+            exit 1
+          fi
+
+          VERSION="${{ steps.version.outputs.version }}"
+
+          cd dist
+          zip -r "../studly-${VERSION}.zip" .
+          cd ..
+
+          echo "Created archive:"
+          ls -lh "studly-${VERSION}.zip"
+
+          echo "Archive contents:"
+          unzip -l "studly-${VERSION}.zip"
 
       - name: Create and push version tag
         env:
@@ -59,7 +82,7 @@ jobs:
 
           git tag -a "${VERSION_TAG}" -m "Release ${VERSION_TAG}"
           git push origin "${VERSION_TAG}"
-          
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -68,5 +91,4 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
-          files: |
-            dist/**
+          files: studly-${{ steps.version.outputs.version }}.zip
