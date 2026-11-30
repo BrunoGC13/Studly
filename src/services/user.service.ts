@@ -2,14 +2,10 @@ import pool from "../db/pool.db";
 import {AppError} from "../util/app.error";
 import SecurityService from './security.service'
 import {IUser} from "../types/user.types";
-import jwt, {JwtPayload} from "jsonwebtoken";
+import jwt from "jsonwebtoken";
 import {EmailService} from "./email.service";
 import crypto from 'crypto';
 import logger from "../util/logger";
-
-interface TokenPayload extends JwtPayload {
-    username: string
-}
 
 async function register(data: any) {
     const { name, email, password } = data;
