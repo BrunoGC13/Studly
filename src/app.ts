@@ -1,4 +1,4 @@
-import express, {Request, response} from "express";
+import express from "express";
 import cors from 'cors';
 import helmet from 'helmet';
 import APIHandler from "./routes/apihandler.route";

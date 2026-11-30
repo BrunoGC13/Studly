@@ -4,7 +4,7 @@ import { AppError } from "../util/app.error";
 import { resConstructor } from "../util/res.constructor";
 import {SubjectCreationSchema, SubjectEditSchema, SubjectRemoveSchema} from "../schemas/subject.schem";
 import SubjectService from '../services/subject.service';
-import {authenticateToken, AuthRequest} from "../middleware/auth.middleware";
+import {authenticateToken} from "../middleware/auth.middleware";
 import {getAuthenticatedUserId} from "../util/auth.util";
 
 const router = Router();
