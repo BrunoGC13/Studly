@@ -68,4 +68,5 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
-          files: dist/*
+          files: |
+            dist/**
