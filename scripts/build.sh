@@ -8,3 +8,6 @@ cp -r src/public/. dist/public/
 
 mkdir -p dist/config
 cp src/config/.env* dist/config/
+
+cp package.json dist/
+cp package-lock.json dist/
