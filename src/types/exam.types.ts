@@ -3,6 +3,7 @@ export interface ExamCreationInput {
     subjectId: number;
     date: Date | string;
     userId: number;
+    topics: string[];
 }
 
 export interface ExamRemovalInput {
@@ -15,6 +16,7 @@ export interface ExamUpdateInput {
     name: string;
     date: Date | string;
     userId: number;
+    topics: string[];
 }
 
 export interface ExamGetInput {
@@ -26,5 +28,5 @@ export interface Exam {
     name: string;
     subject: number;
     date: Date | string;
-    owner?: number;
+    topics: string[];
 }

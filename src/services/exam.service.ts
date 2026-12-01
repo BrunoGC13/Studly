@@ -11,16 +11,16 @@ import {
 import { QueryResult } from "pg";
 
 async function create(data: ExamCreationInput): Promise<Exam> {
-    const { name, subjectId, date, userId } = data;
+    const { name, subjectId, date, userId, topics } = data;
 
-    if (!name || !subjectId || !date) {
-        throw new AppError("Please provide a name, subject, and date!", 400);
+    if (!name || !subjectId || !date || !topics) {
+        throw new AppError("Please provide a name, subject, topics and date!", 400);
     }
 
     const query = `
-        INSERT INTO exams (name, owner, subject, date)
-        VALUES ($1, $2, $3, $4)
-        RETURNING id, name, owner, subject, date
+        INSERT INTO exams (name, owner, subject, date, topics)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING id, name, subject, date, topics
     `;
 
     try {
@@ -28,7 +28,8 @@ async function create(data: ExamCreationInput): Promise<Exam> {
             name,
             userId,
             subjectId,
-            date
+            date,
+            topics
         ]);
 
         if (result.rowCount !== 1) {
@@ -60,7 +61,7 @@ async function remove(data: ExamRemovalInput): Promise<Exam> {
     const query = `
         DELETE FROM exams
         WHERE id = $1 AND owner = $2
-        RETURNING id, name, owner, subject, date
+        RETURNING id, name, subject, date, topics
     `;
 
     try {
@@ -85,17 +86,17 @@ async function remove(data: ExamRemovalInput): Promise<Exam> {
 }
 
 async function edit(data: ExamUpdateInput): Promise<Exam> {
-    const { examId, name, date, userId } = data;
+    const { examId, name, date, userId, topics } = data;
 
-    if (!examId || !name || !date) {
-        throw new AppError("Please provide an exam ID, name, and date!", 400);
+    if (!examId || !name || !date || !topics) {
+        throw new AppError("Please provide an exam ID, name, topics, and date!", 400);
     }
 
     const query = `
         UPDATE exams
         SET name = $1, date = $2
         WHERE id = $3 AND owner = $4
-        RETURNING id, name, owner, subject, date
+        RETURNING id, name, subject, date, topics
     `;
 
     try {
@@ -123,7 +124,7 @@ async function edit(data: ExamUpdateInput): Promise<Exam> {
 
 async function get(data: ExamGetInput): Promise<Exam[]> {
     const query = `
-        SELECT id, name, owner, subject, date
+        SELECT id, name, subject, date
         FROM exams
         WHERE owner = $1
         ORDER BY date ASC

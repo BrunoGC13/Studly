@@ -115,9 +115,24 @@ async function get(userId: number): Promise<Subject[]> {
     }
 }
 
+async function getSpecific(userId: number, subjectId: number): Promise<Subject> {
+
+    const query = 'SELECT id, name, color FROM subjects WHERE owner = $1 AND id = $2';
+    try {
+        const result: QueryResult<Subject> = await pool.query(query, [userId, subjectId]);
+        if (result.rowCount == 0 || result.rowCount == null) throw new AppError("No subjects found!", 404);
+
+        return result.rows[0];
+    } catch (err) {
+        logger.error(err);
+        throw new AppError("Internal Server Error", 500);
+    }
+}
+
 export = {
     create,
     remove,
     edit,
-    get
+    get,
+    getSpecific
 }

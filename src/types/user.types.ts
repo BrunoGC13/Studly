@@ -13,6 +13,7 @@ export interface IUser {
     verificationtokenexpires?: Date | null;
     createdat: Date;
     updatedat: Date;
+    ai_actions: number
 }
 
 /**
