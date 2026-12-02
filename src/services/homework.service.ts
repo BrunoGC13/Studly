@@ -20,7 +20,7 @@ async function create(data: HomeworkCreationInput): Promise<Homework> {
     const query = `
         INSERT INTO homework (owner, subject, dueto)
         VALUES ($1, $2, $3)
-        RETURNING id, owner, subject, dueto
+        RETURNING id, subject, dueto
     `;
 
     try {
@@ -59,7 +59,7 @@ async function remove(data: HomeworkRemovalInput): Promise<Homework> {
     const query = `
         DELETE FROM homework
         WHERE id = $1 AND owner = $2
-        RETURNING id, owner, subject, dueto
+        RETURNING id, subject, dueto
     `;
 
     try {
@@ -94,7 +94,7 @@ async function edit(data: HomeworkUpdateInput): Promise<Homework> {
         UPDATE homework
         SET subject = $1, dueto = $2
         WHERE id = $3 AND owner = $4
-        RETURNING id, owner, subject, dueto
+        RETURNING id, subject, dueto
     `;
 
     try {
@@ -126,7 +126,7 @@ async function edit(data: HomeworkUpdateInput): Promise<Homework> {
 
 async function get(data: HomeworkGetInput): Promise<Homework[]> {
     const query = `
-        SELECT id, owner, subject, dueto
+        SELECT id, subject, dueto
         FROM homework
         WHERE owner = $1
         ORDER BY dueto ASC

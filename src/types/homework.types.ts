@@ -24,5 +24,4 @@ export interface Homework {
     id: number;
     subject: number;
     dueto: Date | string;
-    owner?: number;
 }
