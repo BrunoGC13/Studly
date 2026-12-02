@@ -4,15 +4,25 @@ import {Exam} from "../exam.types";
 
 export interface Summary {
     provided_information: string[],
-    summary: string
+    summary: string,
+    additional_data?: string[],
+    additional_files?: File[],
 }
 
-export interface SummaryInput {
+export interface ExamSummaryInput {
     provided_information: string[],
     additional_data?: string[],
     additional_files?: File[],
     user: IUser,
     exam: Exam
+}
+
+export interface QuizCreationInput {
+    provided_information: string[],
+    additional_data?: string[],
+    additional_files?: File[],
+    user: IUser,
+    subject: Subject
 }
 
 export interface AISummary extends Summary {
@@ -22,6 +32,21 @@ export interface AISummary extends Summary {
 
 export interface ExamTopicSummary extends AISummary {
     subject: Subject,
-    exam: Exam,
-    additional_data?: string[]
+    exam: Exam
+}
+
+export interface Quiz {
+    provided_information: string[],
+    additional_data?: string[],
+    additional_files?: File[],
+    user: IUser,
+    subject: Subject,
+    model: string,
+    questions: Question[]
+}
+
+export interface Question {
+    question: string,
+    answer: string,
+    additional_wrong_answers: string[]
 }

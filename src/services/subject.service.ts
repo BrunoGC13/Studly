@@ -116,7 +116,6 @@ async function get(userId: number): Promise<Subject[]> {
 }
 
 async function getSpecific(userId: number, subjectId: number): Promise<Subject> {
-
     const query = 'SELECT id, name, color FROM subjects WHERE owner = $1 AND id = $2';
     try {
         const result: QueryResult<Subject> = await pool.query(query, [userId, subjectId]);
