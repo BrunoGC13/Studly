@@ -35,7 +35,7 @@ app.use(express.static(publicDirectory));
 app.use("/api", limiter, APIHandler);
 
 app.get("/", (req, res, next) => {
-    res.sendFile(path.join(__dirname, "public/studly.html"));
+    res.sendFile(path.join(__dirname, "public/index.html"));
 });
 
 // Add a not-found handler before the general error handler.

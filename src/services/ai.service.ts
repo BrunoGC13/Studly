@@ -71,7 +71,7 @@ async function generateExamSummary(input: ExamSummaryInput): Promise<ExamTopicSu
     }
 }
 
-async function generatePracticeQuiz(input: QuizCreationInput): Promise<Quiz> {
+async function generatePracticeQuiz(input: QuizCreationInput): Promise<void> {
     if (!input) throw new AppError("No data provided!", 400);
     const { provided_information, subject, user } = input;
     let additional_data: string[] = [];
@@ -115,16 +115,6 @@ async function generatePracticeQuiz(input: QuizCreationInput): Promise<Quiz> {
                 },
             ],
         });
-
-        return {
-            subject: subject,
-            model: model,
-            provided_information: provided_information,
-            user: user,
-            additional_data: additional_data,
-            additional_files: additional_files,
-            questions:
-        }
     } catch (err) {
         logger.error(err);
         throw new AppError("Internal Server Error", 500);
