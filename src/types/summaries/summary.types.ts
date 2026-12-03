@@ -2,17 +2,27 @@ import {IUser} from "../user.types";
 import {Subject} from "../subject.types";
 import {Exam} from "../exam.types";
 
+/**
+ * An uploaded file as it arrives from multer (memory storage).
+ */
+export interface AIFileInput {
+    originalname: string,
+    mimetype: string,
+    buffer: Buffer
+}
+
 export interface Summary {
     provided_information: string[],
     summary: string,
     additional_data?: string[],
-    additional_files?: File[],
+    /** Names of the files that were sent to the model. */
+    additional_files?: string[],
 }
 
 export interface ExamSummaryInput {
     provided_information: string[],
     additional_data?: string[],
-    additional_files?: File[],
+    additional_files?: AIFileInput[],
     user: IUser,
     exam: Exam
 }
@@ -20,7 +30,7 @@ export interface ExamSummaryInput {
 export interface QuizCreationInput {
     provided_information: string[],
     additional_data?: string[],
-    additional_files?: File[],
+    additional_files?: AIFileInput[],
     questions_needed: number,
     user: IUser,
     subject: Subject
@@ -39,7 +49,8 @@ export interface ExamTopicSummary extends AISummary {
 export interface Quiz {
     provided_information: string[],
     additional_data?: string[],
-    additional_files?: File[],
+    /** Names of the files that were sent to the model. */
+    additional_files?: string[],
     user: IUser,
     subject: Subject,
     model: string,

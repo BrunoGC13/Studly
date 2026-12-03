@@ -9,6 +9,7 @@ import https from 'https';
 import logger from './util/logger';
 import cron from "node-cron";
 import {EmailService} from "./services/email.service";
+import AIService from "./services/ai.service";
 import fs from 'fs';
 
 const port: string | number = process.env.PORT || 3000;
@@ -28,10 +29,20 @@ if (process.env.NODE_ENV === "production") {
 }
 
 EmailService.verifyConnection().then();
-cron.schedule('* 5 * * *', async () => {
+cron.schedule('0 5 * * *', async () => {
     logger.info(`Scheduled database health check running...`);
     await EmailService.verifyConnection();
 })
+
+// Reset every user's AI actions once a day (midnight, server time).
+cron.schedule('0 0 * * *', async () => {
+    try {
+        const count = await AIService.resetAIActions();
+        logger.info(`Reset AI actions for ${count} user(s)`);
+    } catch (err) {
+        logger.error(err, "Scheduled AI action reset failed");
+    }
+});
 
 // Start
 if (process.env.NODE_ENV === "production") {

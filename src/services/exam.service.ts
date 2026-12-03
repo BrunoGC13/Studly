@@ -187,9 +187,38 @@ async function get(data: ExamGetInput): Promise<Exam[]> {
     }
 }
 
+async function getSpecific(userId: number, examId: number): Promise<Exam | undefined> {
+    const query = `
+        SELECT id, name, subject, owner, date, topics
+        FROM exams
+        WHERE id = $1 AND owner = $2
+    `;
+
+    try {
+        const result: QueryResult<ExamRecord> = await pool.query(query, [
+            examId,
+            userId
+        ]);
+
+        if (result.rowCount === 0) {
+            return undefined;
+        }
+
+        return await toExam(result.rows[0]);
+    } catch (err) {
+        if (err instanceof AppError) {
+            throw err;
+        }
+
+        logger.error(err);
+        throw new AppError("Internal Server Error", 500);
+    }
+}
+
 export = {
     create,
     remove,
     edit,
-    get
+    get,
+    getSpecific
 };
