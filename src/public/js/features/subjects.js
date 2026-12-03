@@ -29,8 +29,8 @@ export function updateSubject(id, { name, color }) {
 }
 
 export async function deleteSubject(subject) {
-    const hw = store.get("homework").filter((x) => x.subject === subject.id).length;
-    const ex = store.get("exams").filter((x) => x.subject === subject.id).length;
+    const hw = store.get("homework").filter((x) => x.subject?.id === subject.id).length;
+    const ex = store.get("exams").filter((x) => x.subject?.id === subject.id).length;
     const linked = hw + ex;
 
     const ok = await confirmDialog({
@@ -92,8 +92,8 @@ export function openSubjectForm(subject) {
 /* ---------- View ---------- */
 
 function subjectCard(s) {
-    const hw = store.get("homework").filter((x) => x.subject === s.id).length;
-    const upcoming = store.get("exams").filter((x) => x.subject === s.id && daysUntil(x.date) >= 0).length;
+    const hw = store.get("homework").filter((x) => x.subject?.id === s.id).length;
+    const upcoming = store.get("exams").filter((x) => x.subject?.id === s.id && daysUntil(x.date) >= 0).length;
     const pending = isTempId(s.id);
 
     return h(

@@ -19,7 +19,7 @@ export function loadHomework() {
 export function createHomework({ subjectId, date }) {
     return optimisticCreate(
         "homework",
-        { subject: subjectId, dueto: date },
+        { subject: subjectById(subjectId), dueto: date },
         () => api.homework.create({ subjectId, date }),
         { errorPrefix: "Couldn't add homework" },
     );
@@ -29,7 +29,7 @@ export function updateHomework(id, { subjectId, date }) {
     return optimisticUpdate(
         "homework",
         id,
-        { subject: subjectId, dueto: date },
+        { subject: subjectById(subjectId), dueto: date },
         () => api.homework.update({ homeworkId: id, subjectId, date }),
         { errorPrefix: "Couldn't update homework" },
     );
@@ -46,7 +46,7 @@ export async function completeHomework(item, { el, verb = "done" } = {}) {
         toast.success(verb === "done" ? `${subject?.name || "Homework"} done — nice work!` : "Homework deleted", {
             action: {
                 label: "Undo",
-                onClick: () => createHomework({ subjectId: item.subject, date: toISODate(item.dueto) }).catch(() => {}),
+                onClick: () => createHomework({ subjectId: item.subject?.id, date: toISODate(item.dueto) }).catch(() => {}),
             },
         });
     } catch {
@@ -72,7 +72,7 @@ export function openHomeworkForm(item, { subjectId } = {}) {
     if (!requireSubjects()) return;
     const isEdit = Boolean(item);
     const date = dateInput({ value: item ? toISODate(item.dueto) : toISODate(new Date(Date.now() + 86_400_000)) });
-    const select = subjectSelect({ value: item?.subject ?? subjectId });
+    const select = subjectSelect({ value: item?.subject?.id ?? subjectId });
     select.autofocus = !isEdit;
 
     openModal({
@@ -236,7 +236,7 @@ function mountView(root, params) {
         fillFilter();
         if (store.status("homework") === "loading") return mount(body, skeletonList(4));
 
-        const items = sortedHomework().filter((x) => !filter || x.subject === filter);
+        const items = sortedHomework().filter((x) => !filter || x.subject?.id === filter);
         countBadge.textContent = items.length ? `${items.length} open` : "";
 
         if (!items.length) {

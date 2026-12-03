@@ -66,16 +66,23 @@ export function field(label, control, hint) {
 
 /* ---------- Subjects ---------- */
 
-export function subjectById(id) {
-    return store.get("subjects").find((s) => s.id === id);
+/**
+ * Accepts a subject id or a subject object (as embedded in homework/exams).
+ * Prefers the live copy from the store so edits show up immediately, and
+ * falls back to the embedded object.
+ */
+export function subjectById(ref) {
+    const id = ref != null && typeof ref === "object" ? ref.id : ref;
+    const live = store.get("subjects").find((s) => s.id === id);
+    return live || (ref != null && typeof ref === "object" ? ref : undefined);
 }
 
-export function subjectColor(id) {
-    return subjectById(id)?.color || "#9b9b96";
+export function subjectColor(subject) {
+    return subjectById(subject)?.color || "#9b9b96";
 }
 
-export function subjectPill(subjectId) {
-    const s = subjectById(subjectId);
+export function subjectPill(subject) {
+    const s = subjectById(subject);
     return h(
         "span",
         { class: "pill", style: { "--c": s?.color || "#9b9b96" }, title: s?.name },

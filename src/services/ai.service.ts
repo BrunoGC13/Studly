@@ -2,13 +2,46 @@ import logger from "../util/logger";
 import {OpenAI} from "openai";
 import {ExamTopicSummary, ExamSummaryInput, QuizCreationInput, Quiz} from "../types/summaries/summary.types";
 import {AppError} from "../util/app.error";
-import SubjectService from '../services/subject.service'
 import {IUser} from "../types/user.types";
 import pool from "../db/pool.db";
 
 const client = new OpenAI();
 const model = process.env.AI_MODEL || "gpt-5.6-luna"
 const userLimit = Number(process.env.USER_AI_LIMIT) || 8
+
+const quizSchema = {
+    type: "object",
+    properties: {
+        questions: {
+            type: "array",
+            items: {
+                type: "object",
+                properties: {
+                    question: {
+                        type: "string",
+                    },
+                    answer: {
+                        type: "string",
+                    },
+                    additional_wrong_answers: {
+                        type: "array",
+                        items: {
+                            type: "string",
+                        },
+                    },
+                },
+                required: [
+                    "question",
+                    "answer",
+                    "additional_wrong_answers",
+                ],
+                additionalProperties: false,
+            },
+        },
+    },
+    required: ["questions"],
+    additionalProperties: false,
+};
 
 async function generateExamSummary(input: ExamSummaryInput): Promise<ExamTopicSummary> {
     if (!input) throw new AppError("No data provided!", 400);
@@ -57,7 +90,7 @@ async function generateExamSummary(input: ExamSummaryInput): Promise<ExamTopicSu
 
         return {
             exam: exam,
-            subject: await SubjectService.getSpecific(input.user.id, input.exam.subject),
+            subject: exam.subject,
             model: model,
             provided_information: provided_information,
             user: user,
@@ -71,9 +104,9 @@ async function generateExamSummary(input: ExamSummaryInput): Promise<ExamTopicSu
     }
 }
 
-async function generatePracticeQuiz(input: QuizCreationInput): Promise<void> {
+async function generatePracticeQuiz(input: QuizCreationInput): Promise<Quiz> {
     if (!input) throw new AppError("No data provided!", 400);
-    const { provided_information, subject, user } = input;
+    const { provided_information, subject, user, questions_needed } = input;
     let additional_data: string[] = [];
     let additional_files: File[] = [];
 
@@ -90,12 +123,25 @@ async function generatePracticeQuiz(input: QuizCreationInput): Promise<void> {
     }
 
     const prompt = `
-    You are a helpful AI assistant creating a practice quiz for a student.
-    Answer clearly and in a mid sized response with the information he is asking for. 
-    The following topics were provided by the user: ${provided_information} .
-    The following additional information/instructions/tags were provided by the user: ${additional_data}
-    Note that additional files could be present.
-    `;
+You are an expert educational assistant creating practice quizzes.
+
+Create a quiz based on the following information:
+
+Topics:
+${provided_information.join(", ")}
+
+Additional information and instructions:
+${additional_data.join("\n")}
+
+Requirements:
+- Generate ${questions_needed} questions.
+- Questions should test understanding, not just memorization.
+- Each question must have one correct answer.
+- Provide 3 additional wrong answers per question.
+- Wrong answers should be plausible but clearly incorrect.
+- Avoid duplicate questions.
+- Ensure all questions are relevant to the provided material.
+`;
 
     const uploadedFiles = await uploadMultipleFiles(additional_files);
 
@@ -114,7 +160,31 @@ async function generatePracticeQuiz(input: QuizCreationInput): Promise<void> {
                     ],
                 },
             ],
+            text: {
+                format: {
+                    type: "json_schema",
+                    name: "practice_quiz",
+                    strict: true,
+                    schema: quizSchema,
+                },
+            },
         });
+
+        if (!response.output_text) {
+            throw new AppError("Failed to generate quiz!", 500);
+        }
+
+        const generatedQuiz = JSON.parse(response.output_text);
+
+        return {
+            subject: subject,
+            model: model,
+            user: input.user,
+            provided_information: provided_information,
+            additional_data: additional_data,
+            additional_files: additional_files,
+            questions: generatedQuiz.questions,
+        };
     } catch (err) {
         logger.error(err);
         throw new AppError("Internal Server Error", 500);

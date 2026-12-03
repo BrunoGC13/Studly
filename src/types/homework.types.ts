@@ -1,3 +1,5 @@
+import {Subject} from "./subject.types";
+
 export interface HomeworkCreationInput {
     subjectId: number;
     date: Date | string;
@@ -20,8 +22,18 @@ export interface HomeworkGetInput {
     userId: number;
 }
 
-export interface Homework {
+/**
+ * Raw row of the homework table.
+ */
+export interface HomeworkRecord {
     id: number;
     subject: number;
+    owner: number;
+    dueto: Date | string;
+}
+
+export interface Homework {
+    id: number;
+    subject: Subject;
     dueto: Date | string;
 }

@@ -21,6 +21,7 @@ export interface QuizCreationInput {
     provided_information: string[],
     additional_data?: string[],
     additional_files?: File[],
+    questions_needed: number,
     user: IUser,
     subject: Subject
 }

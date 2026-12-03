@@ -49,7 +49,7 @@ async function create(data: SubjectCreationInput): Promise<Subject> {
     }
 }
 
-async function remove(data: SubjectRemovalInput): Promise<Subject> {
+async function remove(data: SubjectRemovalInput): Promise<Subject | undefined> {
     const { id } = data;
     const userId = data.userId;
 
@@ -61,7 +61,7 @@ async function remove(data: SubjectRemovalInput): Promise<Subject> {
     try {
         const result: QueryResult<SubjectRecord> = await pool.query(query, [id, userId]);
         if (result.rowCount == 0 || result.rowCount == null) {
-            throw new AppError("No matching subject found!", 404)
+            return undefined;
         }
 
         return {
@@ -75,7 +75,7 @@ async function remove(data: SubjectRemovalInput): Promise<Subject> {
     }
 }
 
-async function edit(data: SubjectUpdateInput): Promise<Subject> {
+async function edit(data: SubjectUpdateInput): Promise<Subject | undefined> {
     const { id, name, color } = data;
     const userId = data.userId;
 
@@ -87,7 +87,7 @@ async function edit(data: SubjectUpdateInput): Promise<Subject> {
     try {
         const result: QueryResult<SubjectRecord> = await pool.query(query, [name, color, id, userId]);
         if (result.rowCount == 0 || result.rowCount == null) {
-            throw new AppError("No matching subject found!", 404)
+            return undefined;
         }
 
         return {
@@ -106,7 +106,7 @@ async function get(userId: number): Promise<Subject[]> {
     const query = 'SELECT id, name, color FROM subjects WHERE owner = $1';
     try {
         const result: QueryResult<Subject> = await pool.query(query, [userId]);
-        if (result.rowCount == 0 || result.rowCount == null) throw new AppError("No subjects found!", 404);
+        if (result.rowCount == 0 || result.rowCount == null) return [];
 
         return result.rows;
     } catch (err) {
@@ -115,11 +115,11 @@ async function get(userId: number): Promise<Subject[]> {
     }
 }
 
-async function getSpecific(userId: number, subjectId: number): Promise<Subject> {
+async function getSpecific(userId: number, subjectId: number): Promise<Subject | undefined> {
     const query = 'SELECT id, name, color FROM subjects WHERE owner = $1 AND id = $2';
     try {
         const result: QueryResult<Subject> = await pool.query(query, [userId, subjectId]);
-        if (result.rowCount == 0 || result.rowCount == null) throw new AppError("No subjects found!", 404);
+        if (result.rowCount == 0 || result.rowCount == null) return undefined;
 
         return result.rows[0];
     } catch (err) {

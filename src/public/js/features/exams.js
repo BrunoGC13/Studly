@@ -7,7 +7,7 @@ import { icon } from "../ui/icons.js";
 import { openModal } from "../ui/modal.js";
 import { toast } from "../ui/toast.js";
 import {
-    pageHeader, emptyState, button, field, subjectSelect, subjectPill, subjectColor, chipsInput, dateInput, skeletonList,
+    pageHeader, emptyState, button, field, subjectSelect, subjectById, subjectPill, subjectColor, chipsInput, dateInput, skeletonList,
 } from "../ui/components.js";
 import { daysUntil, formatLong, toISODate, addDays } from "../util/date.js";
 import { openSubjectForm } from "./subjects.js";
@@ -40,7 +40,7 @@ export function loadExams() {
 export function createExam({ name, subjectId, date, topics }) {
     return optimisticCreate(
         "exams",
-        { name, subject: subjectId, date, topics },
+        { name, subject: subjectById(subjectId), date, topics },
         () => api.exams.create({ name, subjectId, date, topics }),
         {
             errorPrefix: "Couldn't add exam",
@@ -67,7 +67,7 @@ export async function deleteExam(exam, el) {
             action: {
                 label: "Undo",
                 onClick: () =>
-                    createExam({ name: exam.name, subjectId: exam.subject, date: toISODate(exam.date), topics: exam.topics || [] }).catch(() => {}),
+                    createExam({ name: exam.name, subjectId: exam.subject?.id, date: toISODate(exam.date), topics: exam.topics || [] }).catch(() => {}),
             },
         });
     } catch {
@@ -99,7 +99,7 @@ export function openExamForm(exam, { subjectId } = {}) {
         autocomplete: "off",
         maxlength: 120,
     });
-    const subject = subjectSelect({ value: exam?.subject ?? subjectId, disabled: isEdit });
+    const subject = subjectSelect({ value: exam?.subject?.id ?? subjectId, disabled: isEdit });
     const date = dateInput({ value: exam ? toISODate(exam.date) : toISODate(addDays(new Date(), 14)) });
     const topics = chipsInput({ values: exam?.topics || [] });
 
