@@ -1,8 +1,11 @@
+import {Subject} from "./subject.types";
+
 export interface ExamCreationInput {
     name: string;
     subjectId: number;
     date: Date | string;
     userId: number;
+    topics: string[];
 }
 
 export interface ExamRemovalInput {
@@ -15,16 +18,29 @@ export interface ExamUpdateInput {
     name: string;
     date: Date | string;
     userId: number;
+    topics: string[];
 }
 
 export interface ExamGetInput {
     userId: number;
 }
 
+/**
+ * Raw row of the exams table.
+ */
+export interface ExamRecord {
+    id: number;
+    name: string;
+    subject: number;
+    owner: number;
+    date: Date | string;
+    topics: string[];
+}
+
 export interface Exam {
     id?: number;
     name: string;
-    subject: number;
+    subject: Subject;
     date: Date | string;
-    owner?: number;
+    topics: string[];
 }

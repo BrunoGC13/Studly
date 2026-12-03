@@ -3,16 +3,22 @@ import { AppError } from "../util/app.error";
 import logger from "../util/logger";
 import {
     Worksheet,
+    WorksheetRecord,
     WorksheetRetrievalInput,
     WorksheetUploadInput
 } from "../types/pdf.types";
 import { QueryResult } from "pg";
+import { isPdf } from "../middleware/upload.middleware";
 
 async function upload(data: WorksheetUploadInput): Promise<Worksheet> {
     const { file, userId } = data;
 
-    if (!file) {
+    if (!file || !file.buffer?.length) {
         throw new AppError("No file uploaded!", 400);
+    }
+
+    if (!isPdf(file.buffer)) {
+        throw new AppError("Only PDF files are supported!", 415);
     }
 
     const query = `
@@ -22,7 +28,7 @@ async function upload(data: WorksheetUploadInput): Promise<Worksheet> {
     `;
 
     try {
-        const result: QueryResult<Worksheet> = await pool.query(query, [
+        const result: QueryResult<Pick<WorksheetRecord, "id" | "name">> = await pool.query(query, [
             file.originalname,
             file.buffer,
             userId
@@ -32,7 +38,10 @@ async function upload(data: WorksheetUploadInput): Promise<Worksheet> {
             throw new AppError("Could not upload worksheet!", 500);
         }
 
-        return result.rows[0];
+        return {
+            id: result.rows[0].id,
+            name: result.rows[0].name
+        };
     } catch (err: any) {
         if (err instanceof AppError) {
             throw err;
@@ -51,13 +60,13 @@ async function retrieve(data: WorksheetRetrievalInput): Promise<Worksheet> {
     }
 
     const query = `
-        SELECT id, data
+        SELECT id, name, data
         FROM worksheets
         WHERE id = $1 AND owner = $2
     `;
 
     try {
-        const result: QueryResult<Worksheet> = await pool.query(query, [
+        const result: QueryResult<Pick<WorksheetRecord, "id" | "name" | "data">> = await pool.query(query, [
             id,
             userId
         ]);
@@ -66,7 +75,14 @@ async function retrieve(data: WorksheetRetrievalInput): Promise<Worksheet> {
             throw new AppError("No matching worksheet found!", 404);
         }
 
-        return result.rows[0];
+        const record = result.rows[0];
+
+        // A Buffer would be serialised as a huge {type, data: [...]} array.
+        return {
+            id: record.id,
+            name: record.name,
+            data: Buffer.from(record.data).toString("base64")
+        };
     } catch (err) {
         if (err instanceof AppError) {
             throw err;

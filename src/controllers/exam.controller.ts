@@ -26,7 +26,8 @@ router.post(
             name: req.body.name,
             subjectId: req.body.subjectId,
             date: parsedDate,
-            userId: getAuthenticatedUserId(req)
+            userId: getAuthenticatedUserId(req),
+            topics: req.body.topics
         });
 
         return res.status(201).json(
@@ -77,7 +78,8 @@ router.put(
             examId: req.body.examId,
             name: req.body.name,
             date: parsedDate,
-            userId: getAuthenticatedUserId(req)
+            userId: getAuthenticatedUserId(req),
+            topics: req.body.topics
         });
 
         return res.status(201).json(
