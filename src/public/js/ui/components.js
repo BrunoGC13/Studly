@@ -145,11 +145,14 @@ export function colorPicker({ name = "color", value = SUBJECT_COLORS[0] } = {}) 
     return wrap;
 }
 
-/** Tag-style input. Enter / comma adds; Backspace removes the last chip. */
-export function chipsInput({ name = "topics", values = [], placeholder = "Add a topic and press Enter" } = {}) {
+/**
+ * Tag-style input. Enter / comma adds; Backspace removes the last chip.
+ * With `splitOnComma: false` only Enter adds, so values may contain commas.
+ */
+export function chipsInput({ name = "topics", values = [], placeholder = "Add a topic and press Enter", label = "Topics", splitOnComma = true } = {}) {
     let items = [...values];
     const hidden = h("input", { type: "hidden", name });
-    const input = h("input", { type: "text", placeholder, "aria-label": "Topics" });
+    const input = h("input", { type: "text", placeholder, "aria-label": label });
     const wrap = h("div", { class: "chips", onClick: () => input.focus() });
 
     const sync = () => {
@@ -182,7 +185,7 @@ export function chipsInput({ name = "topics", values = [], placeholder = "Add a 
     };
 
     const commit = () => {
-        const parts = input.value.split(",").map((s) => s.trim()).filter(Boolean);
+        const parts = (splitOnComma ? input.value.split(",") : [input.value]).map((s) => s.trim()).filter(Boolean);
         parts.forEach((p) => {
             if (!items.includes(p)) items.push(p);
         });
@@ -191,7 +194,7 @@ export function chipsInput({ name = "topics", values = [], placeholder = "Add a 
     };
 
     input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === ",") {
+        if (e.key === "Enter" || (e.key === "," && splitOnComma)) {
             if (input.value.trim()) {
                 e.preventDefault();
                 commit();

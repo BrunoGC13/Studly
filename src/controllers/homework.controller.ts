@@ -8,9 +8,11 @@ import { DateFromStringDate } from "../schemas/date.schem";
 import {
     HomeworkCreationSchema,
     HomeworkDeletionSchema,
+    HomeworkDoneSchema,
     HomeworkEditSchema
 } from "../schemas/homework.schem";
 import HomeworkService from "../services/homework.service";
+import { AppError } from "../util/app.error";
 
 const router = Router();
 
@@ -25,7 +27,8 @@ router.post(
         const result = await HomeworkService.create({
             subjectId: req.body.subjectId,
             date: parsedDate,
-            userId: getAuthenticatedUserId(req)
+            userId: getAuthenticatedUserId(req),
+            info: req.body.info
         });
 
         return res.status(201).json(
@@ -76,7 +79,9 @@ router.put(
             homeworkId: req.body.homeworkId,
             subjectId: req.body.subjectId,
             date: parsedDate,
-            userId: getAuthenticatedUserId(req)
+            userId: getAuthenticatedUserId(req),
+            info: req.body.info,
+            done: req.body.done
         });
 
         return res.status(201).json(
@@ -86,6 +91,34 @@ router.put(
                 true,
                 "Successfully edited homework!",
                 201,
+                { data: result }
+            )
+        );
+    }
+);
+
+router.put(
+    "/done",
+    authenticateToken,
+    validate(HomeworkDoneSchema),
+    async (req, res) => {
+        const result = await HomeworkService.setDone({
+            homeworkId: req.body.homeworkId,
+            done: req.body.done,
+            userId: getAuthenticatedUserId(req)
+        });
+
+        if (!result) {
+            throw new AppError("No matching homework found!", 404);
+        }
+
+        return res.status(200).json(
+            resConstructor(
+                req,
+                false,
+                true,
+                req.body.done ? "Marked homework as done!" : "Marked homework as open!",
+                200,
                 { data: result }
             )
         );

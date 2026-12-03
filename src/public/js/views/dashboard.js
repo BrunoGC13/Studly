@@ -23,7 +23,7 @@ function stat({ label, iconName, value, sub, to }) {
 
 function weekStrip() {
     const start = startOfDay();
-    const hw = store.get("homework");
+    const hw = store.get("homework").filter((x) => !x.done);
     const exams = store.get("exams");
 
     return h(

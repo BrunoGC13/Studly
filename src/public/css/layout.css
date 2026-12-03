@@ -557,6 +557,11 @@
     flex-shrink: 0;
 }
 
+.quick-add .quick-info {
+    flex: 1.4;
+    min-width: 0;
+}
+
 .date-shortcuts {
     display: flex;
     gap: 4px;
@@ -590,6 +595,10 @@
 
     .quick-add .select {
         flex-basis: calc(100% - 40px);
+    }
+
+    .quick-add .quick-info {
+        flex-basis: 100%;
     }
 
     .quick-add .input[type="date"] {
@@ -763,6 +772,31 @@
 
 .group.overdue .group-head {
     color: var(--danger);
+}
+
+.homework-row .row-info {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 3px;
+}
+
+.homework-row .row-info .badge {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+}
+
+.homework-row.is-done .row-title {
+    color: var(--text-2);
+    text-decoration: line-through;
+    text-decoration-color: var(--text-3);
+}
+
+.homework-row.is-done .dot,
+.homework-row.is-done .row-info {
+    opacity: 0.6;
 }
 
 .due {

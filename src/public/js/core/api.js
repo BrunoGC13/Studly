@@ -115,9 +115,10 @@ export const api = {
 
     homework: {
         list: () => request("/homework/get", { body: {} }),
-        create: ({ subjectId, date }) => request("/homework/create", { body: { subjectId, date } }),
-        update: ({ homeworkId, subjectId, date }) =>
-            request("/homework/edit", { method: "PUT", body: { homeworkId, subjectId, date } }),
+        create: ({ subjectId, date, info }) => request("/homework/create", { body: { subjectId, date, info } }),
+        update: ({ homeworkId, subjectId, date, info }) =>
+            request("/homework/edit", { method: "PUT", body: { homeworkId, subjectId, date, info } }),
+        setDone: (homeworkId, done) => request("/homework/done", { method: "PUT", body: { homeworkId, done } }),
         remove: (homeworkId) => request("/homework/remove", { method: "DELETE", body: { homeworkId } }),
     },
 

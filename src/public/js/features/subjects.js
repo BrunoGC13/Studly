@@ -92,7 +92,7 @@ export function openSubjectForm(subject) {
 /* ---------- View ---------- */
 
 function subjectCard(s) {
-    const hw = store.get("homework").filter((x) => x.subject?.id === s.id).length;
+    const hw = store.get("homework").filter((x) => x.subject?.id === s.id && !x.done).length;
     const upcoming = store.get("exams").filter((x) => x.subject?.id === s.id && daysUntil(x.date) >= 0).length;
     const pending = isTempId(s.id);
 
@@ -125,7 +125,7 @@ function subjectCard(s) {
         h(
             "div",
             { class: "subject-stats" },
-            h("span", null, h("b", null, hw), " homework"),
+            h("span", null, h("b", null, hw), " open homework"),
             h("span", null, h("b", null, upcoming), upcoming === 1 ? " exam" : " exams"),
         ),
     );
