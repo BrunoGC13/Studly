@@ -82,6 +82,17 @@ export async function request(path, { method = "POST", body, form, auth: withAut
     return json?.data;
 }
 
+function aiForm(fields, { topics, notes, files } = {}) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) {
+        if (value !== undefined && value !== null) form.append(key, String(value));
+    }
+    if (topics?.length) form.append("provided_information", JSON.stringify(topics));
+    if (notes?.length) form.append("additional_data", JSON.stringify(notes));
+    (files || []).forEach((file) => form.append("additional_files", file, file.name));
+    return form;
+}
+
 /* --------------------------------------------------------------------------
    Endpoints — one object per backend controller.
    -------------------------------------------------------------------------- */
@@ -126,6 +137,15 @@ export const api = {
             return request("/worksheets/upload", { form });
         },
         retrieve: (id) => request("/worksheets/retrieve", { body: { id } }),
+    },
+
+    // AI study tools. Always sent as multipart so PDFs can ride along; list
+    // fields are JSON-encoded strings, which the backend schema accepts.
+    ai: {
+        examSummary: ({ examId, topics, notes, files }) =>
+            request("/ai/exam-summary", { form: aiForm({ examId }, { topics, notes, files }) }),
+        quiz: ({ subjectId, topics, notes, questions, files }) =>
+            request("/ai/quiz", { form: aiForm({ subjectId, questions_needed: questions }, { topics, notes, files }) }),
     },
 
     // NOTE: habit.controller exists in the backend but is not mounted in

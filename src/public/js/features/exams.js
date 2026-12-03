@@ -11,6 +11,7 @@ import {
 } from "../ui/components.js";
 import { daysUntil, formatLong, toISODate, addDays } from "../util/date.js";
 import { openSubjectForm } from "./subjects.js";
+import { openSummaryForm } from "./study.js";
 
 /* ---------- Topic cache ----------
    The exams "get" endpoint doesn't return topics, so we remember the topics
@@ -161,6 +162,12 @@ export function examCard(exam) {
             h(
                 "div",
                 { class: "card-actions" },
+                !pending &&
+                    h(
+                        "button",
+                        { class: "icon-btn", "aria-label": "AI summary", title: "AI summary", onClick: () => openSummaryForm({ examId: exam.id }) },
+                        icon("sparkles"),
+                    ),
                 h("button", { class: "icon-btn", "aria-label": "Edit exam", onClick: () => openExamForm(exam) }, icon("edit")),
                 h(
                     "button",
