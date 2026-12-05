@@ -24,3 +24,6 @@ testing.http
 testing2.http
 
 example_summary.txt
+
+scripts/sql/*
+scripts/sql/

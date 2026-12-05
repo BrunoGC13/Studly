@@ -82,13 +82,14 @@ export async function request(path, { method = "POST", body, form, auth: withAut
     return json?.data;
 }
 
-function aiForm(fields, { topics, notes, files } = {}) {
+function aiForm(fields, { topics, notes, files, worksheetIds } = {}) {
     const form = new FormData();
     for (const [key, value] of Object.entries(fields)) {
         if (value !== undefined && value !== null) form.append(key, String(value));
     }
     if (topics?.length) form.append("provided_information", JSON.stringify(topics));
     if (notes?.length) form.append("additional_data", JSON.stringify(notes));
+    if (worksheetIds?.length) form.append("worksheetIds", JSON.stringify(worksheetIds));
     (files || []).forEach((file) => form.append("additional_files", file, file.name));
     return form;
 }
@@ -132,21 +133,31 @@ export const api = {
     },
 
     worksheets: {
-        upload: (file) => {
+        list: () => request("/worksheets/get", { body: {} }),
+        limits: () => request("/worksheets/limits", { method: "GET" }),
+        /** Uploads several PDFs at once, optionally into a subject. Resolves with the new worksheets. */
+        upload: (files, subjectId) => {
             const form = new FormData();
-            form.append("file", file, file.name);
+            if (subjectId) form.append("subjectId", String(subjectId));
+            files.forEach((file) => form.append("file", file, file.name));
             return request("/worksheets/upload", { form });
         },
         retrieve: (id) => request("/worksheets/retrieve", { body: { id } }),
+        setSubject: (id, subjectId) => request("/worksheets/subject", { method: "PUT", body: { id, subjectId } }),
+        remove: (id) => request("/worksheets/remove", { method: "DELETE", body: { id } }),
     },
 
     // AI study tools. Always sent as multipart so PDFs can ride along; list
     // fields are JSON-encoded strings, which the backend schema accepts.
     ai: {
-        examSummary: ({ examId, topics, notes, files }) =>
-            request("/ai/exam-summary", { form: aiForm({ examId }, { topics, notes, files }) }),
-        quiz: ({ subjectId, topics, notes, questions, files }) =>
-            request("/ai/quiz", { form: aiForm({ subjectId, questions_needed: questions }, { topics, notes, files }) }),
+        examSummary: ({ examId, topics, notes, files, worksheetIds }) =>
+            request("/ai/exam-summary", { form: aiForm({ examId }, { topics, notes, files, worksheetIds }) }),
+        summary: ({ title, text, topics, notes, files, worksheetIds }) =>
+            request("/ai/summary", { form: aiForm({ title, text }, { topics, notes, files, worksheetIds }) }),
+        quiz: ({ subjectId, topics, notes, questions, files, worksheetIds }) =>
+            request("/ai/quiz", {
+                form: aiForm({ subjectId, questions_needed: questions }, { topics, notes, files, worksheetIds }),
+            }),
     },
 
     // NOTE: habit.controller exists in the backend but is not mounted in

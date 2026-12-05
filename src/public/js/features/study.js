@@ -12,13 +12,18 @@ import { daysUntil, formatLong, relativeDay } from "../util/date.js";
 import { renderMarkdown, renderInline, loadKatex, hasMath } from "../util/markdown.js";
 import { openExamForm } from "./exams.js";
 import { openSubjectForm } from "./subjects.js";
+import { worksheetPicker } from "./worksheets.js";
 
 /* The AI endpoints only generate — nothing is stored on the server — so
    summaries and quizzes are kept on this device, per account. */
 
 const MAX_SAVED = 30;
+const MB = 1024 * 1024;
 const MAX_FILES = 5;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILE_BYTES = 20 * MB;
+const MAX_WORKSHEETS = 10;
+const MAX_TOTAL_BYTES = 50 * MB; // attached PDFs + picked worksheets, as on the server
+const MAX_TEXT = 30000;
 const DEFAULT_QUESTIONS = 10;
 
 const key = () => `study.${auth.user?.id ?? "anon"}`;
@@ -80,7 +85,7 @@ function fileAttach() {
                     continue;
                 }
                 if (file.size > MAX_FILE_BYTES) {
-                    toast.error(`${file.name} is larger than 10 MB.`);
+                    toast.error(`${file.name} is larger than 20 MB.`);
                     continue;
                 }
                 if (!files.some((f) => f.name === file.name && f.size === file.size)) files.push(file);
@@ -143,6 +148,22 @@ function setBusy(form, busy, label) {
     }
 }
 
+/** Picked worksheets + attached PDFs, checked against the server's total limit. */
+function material(files, picker) {
+    const uploads = files.getFiles();
+    const worksheets = picker.getSelected();
+    const total = uploads.reduce((n, f) => n + f.size, 0) + worksheets.reduce((n, w) => n + (w.size || 0), 0);
+    if (total > MAX_TOTAL_BYTES) throw new Error("The PDFs are too large together — keep them under 50 MB in total.");
+    return { files: uploads, worksheetIds: worksheets.map((w) => w.id) };
+}
+
+const spaced = (...children) => h("div", { style: { marginTop: "16px" } }, ...children);
+
+const materialFields = (picker, files) => [
+    spaced(field("Worksheets", picker, `Optional — pick up to ${MAX_WORKSHEETS} PDFs from your collection.`)),
+    spaced(field("Other PDFs", files, `Optional — up to ${MAX_FILES} more PDFs from your device, 20 MB each.`)),
+];
+
 const aiHint = () => h("p", { class: "hint ai-hint" }, icon("sparkles", { size: 13 }), "Uses one of your daily AI actions. This can take up to a minute.");
 
 /**
@@ -180,66 +201,158 @@ const usableExams = () => {
     return [...upcoming, ...past];
 };
 
-export function openSummaryForm({ examId, topics: presetTopics, notes: presetNotes } = {}) {
+/**
+ * Two kinds of summary: for one of your exams, or "free" — just a title,
+ * your own text and the topics, no exam or subject needed.
+ */
+export function openSummaryForm({ mode, examId, topics: presetTopics, notes: presetNotes, title, text, worksheetIds } = {}) {
     const exams = usableExams();
-    if (!exams.length) {
-        toast.info("Add an exam first — summaries are made for an exam.", {
-            action: { label: "New exam", onClick: () => openExamForm() },
-        });
-        return;
-    }
+    let kind = mode === "free" || !exams.length || (mode !== "exam" && examId == null && (title || text)) ? "free" : "exam";
 
     const selected = exams.find((e) => e.id === examId) || exams[0];
     const examSelect = h(
         "select",
-        { class: "select", name: "examId", required: true },
+        { class: "select", name: "examId" },
         exams.map((e) =>
-            h("option", { value: e.id, selected: e.id === selected.id }, `${e.name} — ${subjectById(e.subject)?.name || "Unknown subject"}`),
+            h("option", { value: e.id, selected: e.id === selected?.id }, `${e.name} — ${subjectById(e.subject)?.name || "Unknown subject"}`),
         ),
     );
 
-    let topics = chipsInput({ values: presetTopics || selected.topics || [] });
-    const topicsSlot = h("div", null, topics);
+    const titleInput = h("input", { class: "input", name: "title", maxlength: 120, placeholder: "e.g. Black holes", value: title || "", autocomplete: "off" });
+    const textInput = h("textarea", {
+        class: "textarea study-text",
+        name: "text",
+        rows: 7,
+        maxlength: MAX_TEXT,
+        placeholder: "Paste your notes, a textbook passage, an article…",
+    });
+    textInput.value = text || "";
+
+    let examTopics = chipsInput({ values: kind === "exam" ? presetTopics || selected?.topics || [] : selected?.topics || [] });
+    const freeTopics = chipsInput({ values: kind === "free" ? presetTopics || [] : [] });
+    const examTopicsSlot = h("div", null, examTopics);
+
+    const picker = worksheetPicker({ max: MAX_WORKSHEETS, selected: worksheetIds || [], preferredSubjectId: kind === "exam" ? selected?.subject?.id : null });
+
     examSelect.addEventListener("change", () => {
         const exam = exams.find((e) => e.id === Number(examSelect.value));
-        topics = chipsInput({ values: exam?.topics || [] });
-        mount(topicsSlot, topics);
+        examTopics = chipsInput({ values: exam?.topics || [] });
+        mount(examTopicsSlot, examTopics);
+        picker.setPreferredSubject(exam?.subject?.id);
     });
 
     const notes = chipsInput({ name: "notes", values: presetNotes || [], placeholder: "e.g. Explain with examples" });
     const files = fileAttach();
 
+    const examFields = h(
+        "div",
+        { class: "summary-mode" },
+        field("Exam", examSelect),
+        spaced(field("Topics", examTopicsSlot, "Filled in from the exam. Add or remove topics to focus the summary.")),
+    );
+    const freeFields = h(
+        "div",
+        { class: "summary-mode" },
+        field("Title", titleInput, "Optional — defaults to the first topics."),
+        spaced(field("Topics", freeTopics, "What should the summary cover? Press Enter after each topic.")),
+        spaced(field("Your text", textInput, `Optional — the summary is based on it. Up to ${MAX_TEXT.toLocaleString()} characters.`)),
+    );
+
+    const tabs = h(
+        "div",
+        { class: "segmented summary-tabs", role: "tablist", "aria-label": "Summary type" },
+        [
+            ["exam", "For an exam"],
+            ["free", "Free text"],
+        ].map(([id, label]) =>
+            h(
+                "button",
+                {
+                    type: "button",
+                    role: "tab",
+                    dataset: { mode: id },
+                    onClick: () => setKind(id),
+                },
+                label,
+            ),
+        ),
+    );
+
+    function setKind(next) {
+        if (next === "exam" && !exams.length) {
+            toast.info("You don't have any exams yet.", { action: { label: "New exam", onClick: () => openExamForm() } });
+            next = "free";
+        }
+        kind = next;
+        tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === kind)));
+        examFields.hidden = kind !== "exam";
+        freeFields.hidden = kind !== "free";
+        const exam = exams.find((e) => e.id === Number(examSelect.value));
+        picker.setPreferredSubject(kind === "exam" ? exam?.subject?.id : null);
+    }
+    setKind(kind);
+
     openModal({
         title: "New AI summary",
         submitLabel: "Generate summary",
-        body: [
-            field("Exam", examSelect),
-            h("div", { style: { marginTop: "16px" } }, field("Topics", topicsSlot, "Filled in from the exam. Add or remove topics to focus the summary.")),
-            h("div", { style: { marginTop: "16px" } }, field("Instructions", notes, "Optional — anything the AI should keep in mind.")),
-            h("div", { style: { marginTop: "16px" } }, field("Material", files, `Optional — up to ${MAX_FILES} PDFs, 10 MB each.`)),
-            aiHint(),
-        ],
+        body: [tabs, examFields, freeFields, spaced(field("Instructions", notes, "Optional — anything the AI should keep in mind.")), ...materialFields(picker, files), aiHint()],
         onSubmit: (form) => {
+            const n = notes.getValues();
+            const attached = material(files, picker);
+
+            if (kind === "free") {
+                const t = freeTopics.getValues();
+                if (!t.length) throw new Error("Add at least one topic to summarise.");
+                const title = titleInput.value.trim();
+                const body = textInput.value.trim();
+
+                return generateFromModal({
+                    form,
+                    what: "summary",
+                    busyLabel: "Generating…",
+                    run: async () => {
+                        const data = await api.ai.summary({ title, text: body, topics: t, notes: n, ...attached });
+                        return saveEntry("summaries", {
+                            id: newId(),
+                            kind: "free",
+                            createdAt: new Date().toISOString(),
+                            title: data.title || title || t.slice(0, 3).join(", "),
+                            exam: null,
+                            subject: null,
+                            text: body,
+                            topics: data.provided_information || t,
+                            notes: data.additional_data || n,
+                            files: data.additional_files || [],
+                            worksheetIds: attached.worksheetIds,
+                            model: data.model,
+                            summary: data.summary || "",
+                        });
+                    },
+                    onDone: (entry) => navigate(`/study?summary=${entry.id}`),
+                });
+            }
+
             const exam = exams.find((e) => e.id === Number(examSelect.value));
             if (!exam) throw new Error("Pick an exam.");
-            const t = topics.getValues();
+            const t = examTopics.getValues();
             if (!t.length) throw new Error("Add at least one topic to summarise.");
-            const n = notes.getValues();
 
             return generateFromModal({
                 form,
                 what: "summary",
                 busyLabel: "Generating…",
                 run: async () => {
-                    const data = await api.ai.examSummary({ examId: exam.id, topics: t, notes: n, files: files.getFiles() });
+                    const data = await api.ai.examSummary({ examId: exam.id, topics: t, notes: n, ...attached });
                     return saveEntry("summaries", {
                         id: newId(),
+                        kind: "exam",
                         createdAt: new Date().toISOString(),
                         exam: { id: data.exam?.id ?? exam.id, name: data.exam?.name ?? exam.name, date: data.exam?.date ?? exam.date },
                         subject: data.subject || subjectById(exam.subject) || null,
                         topics: data.provided_information || t,
                         notes: data.additional_data || n,
                         files: data.additional_files || [],
+                        worksheetIds: attached.worksheetIds,
                         model: data.model,
                         summary: data.summary || "",
                     });
@@ -252,7 +365,7 @@ export function openSummaryForm({ examId, topics: presetTopics, notes: presetNot
 
 /* ---------- Quiz form ---------- */
 
-export function openQuizForm({ subjectId, topics: presetTopics, notes: presetNotes, questions } = {}) {
+export function openQuizForm({ subjectId, topics: presetTopics, notes: presetNotes, questions, worksheetIds } = {}) {
     if (!store.get("subjects").some((s) => !isTempId(s.id))) {
         toast.info("Create a subject first — quizzes belong to a subject.", {
             action: { label: "New subject", onClick: () => openSubjectForm() },
@@ -273,6 +386,8 @@ export function openQuizForm({ subjectId, topics: presetTopics, notes: presetNot
         value: questions || DEFAULT_QUESTIONS,
     });
     const files = fileAttach();
+    const picker = worksheetPicker({ max: MAX_WORKSHEETS, selected: worksheetIds || [], preferredSubjectId: subjectId ?? null });
+    subject.addEventListener("change", () => picker.setPreferredSubject(Number(subject.value) || null));
 
     openModal({
         title: "New practice quiz",
@@ -280,8 +395,8 @@ export function openQuizForm({ subjectId, topics: presetTopics, notes: presetNot
         body: [
             h("div", { class: "field-row" }, field("Subject", subject), field("Questions", count)),
             h("div", { style: { marginTop: "16px" } }, field("Topics", topics, "What should the quiz test? Press Enter after each topic.")),
-            h("div", { style: { marginTop: "16px" } }, field("Instructions", notes, "Optional — difficulty, style, focus…")),
-            h("div", { style: { marginTop: "16px" } }, field("Material", files, `Optional — up to ${MAX_FILES} PDFs, 10 MB each.`)),
+            spaced(field("Instructions", notes, "Optional — difficulty, style, focus…")),
+            ...materialFields(picker, files),
             aiHint(),
         ],
         onSubmit: (form) => {
@@ -295,13 +410,14 @@ export function openQuizForm({ subjectId, topics: presetTopics, notes: presetNot
                 throw new Error("Choose between 1 and 25 questions.");
             }
             const n = notes.getValues();
+            const attached = material(files, picker);
 
             return generateFromModal({
                 form,
                 what: "quiz",
                 busyLabel: "Generating…",
                 run: async () => {
-                    const data = await api.ai.quiz({ subjectId: sid, topics: t, notes: n, questions: q, files: files.getFiles() });
+                    const data = await api.ai.quiz({ subjectId: sid, topics: t, notes: n, questions: q, ...attached });
                     if (!data?.questions?.length) throw new Error("The AI didn't return any questions.");
                     return saveEntry("quizzes", {
                         id: newId(),
@@ -310,6 +426,7 @@ export function openQuizForm({ subjectId, topics: presetTopics, notes: presetNot
                         topics: data.provided_information || t,
                         notes: data.additional_data || n,
                         files: data.additional_files || [],
+                        worksheetIds: attached.worksheetIds,
                         model: data.model,
                         questions: data.questions,
                         attempts: [],
@@ -378,6 +495,8 @@ async function deleteEntry(kind, entry, { el, after } = {}) {
 
 /* ---------- Summary detail ---------- */
 
+const summaryTitle = (entry) => entry.exam?.name || entry.title || "Summary";
+
 function mountSummary(root, entry) {
     const prose = h("article", { class: "card prose" });
     withMath([entry.summary], () => (prose.innerHTML = renderMarkdown(entry.summary)));
@@ -394,14 +513,24 @@ function mountSummary(root, entry) {
     root.append(
         backLink("summaries"),
         pageHeader({
-            title: entry.exam?.name || "Summary",
-            description: entry.exam?.date ? `Exam summary · ${formatLong(entry.exam.date)}` : "Exam summary",
+            title: summaryTitle(entry),
+            description: entry.exam ? (entry.exam.date ? `Exam summary · ${formatLong(entry.exam.date)}` : "Exam summary") : "Summary",
             iconName: "sparkles",
             actions: [
                 button("Copy", { iconName: "copy", onClick: copy }),
                 button("Regenerate", {
                     iconName: "refresh",
-                    onClick: () => openSummaryForm({ examId: entry.exam?.id, topics: entry.topics, notes: entry.notes }),
+                    onClick: () =>
+                        entry.exam
+                            ? openSummaryForm({ mode: "exam", examId: entry.exam.id, topics: entry.topics, notes: entry.notes, worksheetIds: entry.worksheetIds })
+                            : openSummaryForm({
+                                  mode: "free",
+                                  title: entry.title,
+                                  text: entry.text,
+                                  topics: entry.topics,
+                                  notes: entry.notes,
+                                  worksheetIds: entry.worksheetIds,
+                              }),
                 }),
                 h(
                     "button",
@@ -594,7 +723,8 @@ function mountQuiz(root, entry) {
                         button("Try again", { variant: "primary", iconName: "refresh", onClick: start }),
                         button("New quiz on these topics", {
                             iconName: "sparkles",
-                            onClick: () => openQuizForm({ subjectId: entry.subject?.id, topics: entry.topics, notes: entry.notes, questions: total }),
+                            onClick: () =>
+                                openQuizForm({ subjectId: entry.subject?.id, topics: entry.topics, notes: entry.notes, questions: total, worksheetIds: entry.worksheetIds }),
                         }),
                     ),
                 ),
@@ -642,7 +772,7 @@ function summaryRow(entry, rerender) {
         h(
             "div",
             { class: "row-main" },
-            h("span", { class: "row-title" }, entry.exam?.name || "Summary"),
+            h("span", { class: "row-title" }, summaryTitle(entry)),
             h("span", { class: "row-meta" }, [entry.subject?.name, (entry.topics || []).join(", "), relativeDay(entry.createdAt)].filter(Boolean).join(" · ")),
         ),
         h(
@@ -735,7 +865,7 @@ function mountList(root, params) {
     root.append(
         pageHeader({
             title: "Study",
-            description: "Turn your exam topics into AI summaries and practice quizzes.",
+            description: "Turn your notes and exam topics into AI summaries and practice quizzes.",
             iconName: "sparkles",
             actions: [
                 button("New summary", { iconName: "sparkles", onClick: () => openSummaryForm() }),
@@ -758,7 +888,7 @@ function mountList(root, params) {
                     ? emptyState({
                           iconName: "sparkles",
                           title: "No summaries yet",
-                          text: "Pick an exam and its topics — the AI writes a focused study summary for you.",
+                          text: "Pick an exam, or just paste your own text and topics — the AI writes a focused study summary for you.",
                           action: button("Create a summary", { variant: "primary", iconName: "sparkles", onClick: () => openSummaryForm() }),
                       })
                     : emptyState({

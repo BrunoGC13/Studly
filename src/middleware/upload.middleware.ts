@@ -2,11 +2,24 @@ import { Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { AppError } from "../util/app.error";
 
+/** Max size of a single PDF, for every upload in the app. */
+export const MAX_PDF_SIZE = 20 * 1024 * 1024; // 20 MB
+
+/** Max number of worksheets in one upload request (MAX_PDF_AT_ONCE, default 30). */
+export const MAX_PDFS_AT_ONCE = (() => {
+    const value = Number(process.env.MAX_PDF_AT_ONCE);
+    return Number.isInteger(value) && value > 0 ? value : 30;
+})();
+
+const mb = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
+
 interface PdfUploadOptions {
     /** Multipart field the file(s) are sent in. */
     field: string;
-    /** 1 = single file on req.file, more = array on req.files. */
+    /** Max number of files in the request. */
     maxFiles: number;
+    /** Always put the files on req.files (array), even when maxFiles is 1. */
+    multiple?: boolean;
     /** Max size per file in bytes. */
     maxFileSize: number;
 }
@@ -15,7 +28,7 @@ interface PdfUploadOptions {
  * Parses multipart/form-data, keeps the PDFs in memory and turns multer's
  * own errors into proper 4xx responses.
  */
-export function pdfUpload({ field, maxFiles, maxFileSize }: PdfUploadOptions) {
+export function pdfUpload({ field, maxFiles, maxFileSize, multiple = maxFiles > 1 }: PdfUploadOptions) {
     const upload = multer({
         storage: multer.memoryStorage(),
         limits: { fileSize: maxFileSize, files: maxFiles },
@@ -26,13 +39,18 @@ export function pdfUpload({ field, maxFiles, maxFileSize }: PdfUploadOptions) {
         }
     });
 
-    const handler = maxFiles === 1 ? upload.single(field) : upload.array(field, maxFiles);
+    const handler = multiple ? upload.array(field, maxFiles) : upload.single(field);
 
     return (req: Request, res: Response, next: NextFunction) => {
         handler(req, res, (err: unknown) => {
             if (err instanceof multer.MulterError) {
-                const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-                return next(new AppError(err.message, status));
+                if (err.code === "LIMIT_FILE_SIZE") {
+                    return next(new AppError(`Each PDF can be at most ${mb(maxFileSize)}!`, 413));
+                }
+                if (err.code === "LIMIT_FILE_COUNT" || (err.code === "LIMIT_UNEXPECTED_FILE" && err.field === field)) {
+                    return next(new AppError(`You can upload at most ${maxFiles} PDF(s) at once!`, 400));
+                }
+                return next(new AppError(err.message, 400));
             }
             return next(err);
         });

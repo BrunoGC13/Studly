@@ -47,6 +47,11 @@ export async function deleteSubject(subject) {
         await optimisticRemove("subjects", subject.id, () => api.subjects.remove(subject.id), {
             errorPrefix: "Couldn't delete subject",
         });
+        // The database moves the subject's worksheets to "No subject".
+        store.set(
+            "worksheets",
+            store.get("worksheets").map((w) => (w.subject?.id === subject.id ? { ...w, subject: null } : w)),
+        );
         toast.success(`Deleted ${subject.name}`);
     } catch {
         /* rolled back + toast shown */

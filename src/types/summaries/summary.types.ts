@@ -27,6 +27,16 @@ export interface ExamSummaryInput {
     exam: Exam
 }
 
+export interface FreeSummaryInput {
+    title?: string,
+    /** The student's own material (notes, pasted text…). */
+    text?: string,
+    provided_information: string[],
+    additional_data?: string[],
+    additional_files?: AIFileInput[],
+    user: IUser
+}
+
 export interface QuizCreationInput {
     provided_information: string[],
     additional_data?: string[],
@@ -39,6 +49,10 @@ export interface QuizCreationInput {
 export interface AISummary extends Summary {
     model: string,
     user: IUser
+}
+
+export interface FreeSummary extends AISummary {
+    title: string
 }
 
 export interface ExamTopicSummary extends AISummary {
