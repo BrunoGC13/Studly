@@ -1,9 +1,9 @@
-import { Router, Request } from "express";
+import { Router } from "express";
 import { validate } from "../middleware/validate.middleware";
 import { resConstructor } from "../util/res.constructor";
 import { authenticateToken } from "../middleware/auth.middleware";
 import { getAuthenticatedUserId } from "../util/auth.util";
-import { pdfUpload, MAX_PDF_SIZE, MAX_PDFS_AT_ONCE } from "../middleware/upload.middleware";
+import { pdfUpload, uploadedFiles, MAX_PDF_SIZE, MAX_PDFS_AT_ONCE } from "../middleware/upload.middleware";
 import { AppError } from "../util/app.error";
 import PDFService from "../services/pdf.service";
 import {
@@ -14,12 +14,6 @@ import {
 } from "../schemas/pdf.schem";
 
 const router = Router();
-
-function uploadedFiles(req: Request): Express.Multer.File[] {
-    const files = req.files;
-    if (Array.isArray(files)) return files;
-    return req.file ? [req.file] : [];
-}
 
 /** Upload limits, so the frontend can check files before sending them. */
 router.get("/limits", authenticateToken, async (req, res) => {

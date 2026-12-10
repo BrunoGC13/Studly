@@ -24,18 +24,34 @@ interface PdfUploadOptions {
     maxFileSize: number;
 }
 
+interface FileUploadOptions extends PdfUploadOptions {
+    /** Return false to reject a file with 415. Accepts everything when left out. */
+    accept?: (file: Express.Multer.File) => boolean;
+    /** Used in error messages, e.g. "PDF" or "file". */
+    label?: string;
+    /** Message for rejected files. */
+    rejectMessage?: string;
+}
+
 /**
- * Parses multipart/form-data, keeps the PDFs in memory and turns multer's
- * own errors into proper 4xx responses.
+ * Parses multipart/form-data, keeps the files in memory and turns multer's
+ * own errors into proper 4xx responses. Non-multipart requests pass through.
  */
-export function pdfUpload({ field, maxFiles, maxFileSize, multiple = maxFiles > 1 }: PdfUploadOptions) {
+export function fileUpload({
+    field,
+    maxFiles,
+    maxFileSize,
+    multiple = maxFiles > 1,
+    accept,
+    label = "file",
+    rejectMessage = "This file type is not supported!"
+}: FileUploadOptions) {
     const upload = multer({
         storage: multer.memoryStorage(),
         limits: { fileSize: maxFileSize, files: maxFiles },
         fileFilter: (_req, file, cb) => {
-            const isPdf = file.mimetype === "application/pdf" || /\.pdf$/i.test(file.originalname);
-            if (isPdf) return cb(null, true);
-            cb(new AppError("Only PDF files are supported!", 415));
+            if (!accept || accept(file)) return cb(null, true);
+            cb(new AppError(rejectMessage, 415));
         }
     });
 
@@ -45,16 +61,32 @@ export function pdfUpload({ field, maxFiles, maxFileSize, multiple = maxFiles > 
         handler(req, res, (err: unknown) => {
             if (err instanceof multer.MulterError) {
                 if (err.code === "LIMIT_FILE_SIZE") {
-                    return next(new AppError(`Each PDF can be at most ${mb(maxFileSize)}!`, 413));
+                    return next(new AppError(`Each ${label} can be at most ${mb(maxFileSize)}!`, 413));
                 }
                 if (err.code === "LIMIT_FILE_COUNT" || (err.code === "LIMIT_UNEXPECTED_FILE" && err.field === field)) {
-                    return next(new AppError(`You can upload at most ${maxFiles} PDF(s) at once!`, 400));
+                    return next(new AppError(`You can upload at most ${maxFiles} ${label}(s) at once!`, 400));
                 }
                 return next(new AppError(err.message, 400));
             }
             return next(err);
         });
     };
+}
+
+/** fileUpload that only accepts PDFs. */
+export function pdfUpload(options: PdfUploadOptions) {
+    return fileUpload({
+        ...options,
+        accept: (file) => file.mimetype === "application/pdf" || /\.pdf$/i.test(file.originalname),
+        label: "PDF",
+        rejectMessage: "Only PDF files are supported!"
+    });
+}
+
+/** Files from fileUpload/pdfUpload as an array, whether one or many were sent. */
+export function uploadedFiles(req: Request): Express.Multer.File[] {
+    if (Array.isArray(req.files)) return req.files;
+    return req.file ? [req.file] : [];
 }
 
 /**

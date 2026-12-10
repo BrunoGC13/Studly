@@ -27,6 +27,21 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 let teardownView = null;
 let shell = null;
 
+/* Links from emails (e.g. "#/friends?request=4") open the login screen first;
+   the page they pointed to is opened right after logging in. */
+const AFTER_LOGIN = "studly.afterLogin";
+
+function rememberRoute() {
+    const hash = location.hash;
+    if (hash && hash !== "#/" && !hash.startsWith("#/verify")) sessionStorage.setItem(AFTER_LOGIN, hash);
+}
+
+function takeRememberedRoute() {
+    const hash = sessionStorage.getItem(AFTER_LOGIN);
+    sessionStorage.removeItem(AFTER_LOGIN);
+    return hash && hash.startsWith("#/") ? hash : "#/";
+}
+
 /* ---------- Theme ---------- */
 
 function currentTheme() {
@@ -225,6 +240,7 @@ function startApp() {
 }
 
 function startAuth(opts = {}) {
+    if (opts.remember) rememberRoute();
     teardownView?.();
     teardownView = null;
     shell?.destroy();
@@ -246,15 +262,15 @@ function boot() {
     }
 
     if (auth.isAuthenticated()) startApp();
-    else startAuth();
+    else startAuth({ remember: true });
 }
 
 auth.onChange((reason) => {
     if (reason === "login") {
-        history.replaceState(null, "", "#/");
+        history.replaceState(null, "", takeRememberedRoute());
         startApp();
     } else {
-        startAuth({ notice: reason === "expired" ? "Your session expired. Please log in again." : null });
+        startAuth({ notice: reason === "expired" ? "Your session expired. Please log in again." : null, remember: reason === "expired" });
         if (reason === "logout") toast.info("You've been logged out.");
     }
 });

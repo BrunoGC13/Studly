@@ -11,13 +11,16 @@ import subjects from "./subjects.js";
 import worksheets from "./worksheets.js";
 import habits from "./habits.js";
 import study from "./study.js";
+import projects from "./projects.js";
+import friends from "./friends.js";
 
-export const features = [dashboard, homework, exams, study, subjects, worksheets, habits];
+export const features = [dashboard, homework, exams, study, projects, friends, subjects, worksheets, habits];
 
 export const navGroups = [
     { label: null, items: [dashboard] },
-    { label: "Plan", items: [homework, exams, study, habits] },
+    { label: "Plan", items: [homework, exams, study, projects, habits] },
     { label: "Library", items: [subjects, worksheets] },
+    { label: "People", items: [friends] },
 ];
 
 export function findFeature(path) {

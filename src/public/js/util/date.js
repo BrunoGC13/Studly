@@ -86,6 +86,16 @@ export function relativeDay(value) {
     return formatShort(value);
 }
 
+/**
+ * relativeDay() for timestamps (created/uploaded at…). parseDate() is made for
+ * DATE values and shifts by 12h, which would turn this afternoon into
+ * "Tomorrow"; here the timestamp's own local day is used.
+ */
+export function relativeDayAt(value) {
+    const d = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(d.getTime()) ? "" : relativeDay(toISODate(startOfDay(d)));
+}
+
 export function greeting(d = new Date()) {
     const h = d.getHours();
     if (h < 5) return "Burning the midnight oil";

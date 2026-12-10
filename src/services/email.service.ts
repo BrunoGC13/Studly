@@ -41,10 +41,9 @@ export class EmailService {
         for (const [key, value] of Object.entries(variables)) {
             const placeholder = `{{${key}}}`;
 
-            template = template.replace(
-                new RegExp(placeholder, "g"),
-                escapeHtml(value),
-            );
+            // split/join instead of replace(), so "$&" or "$'" in a value (e.g. a user name) stays literal.
+            const replacement = escapeHtml(value);
+            template = template.split(placeholder).join(replacement);
         }
 
         return template;
@@ -103,5 +102,83 @@ export class EmailService {
 
             throw error;
         }
+    }
+
+    /** Link into the web app (hash routes), e.g. appUrl("/friends", { request: "4" }). */
+    private static appUrl(route: string, params: Record<string, string> = {}): string {
+        const base = new URL("/", process.env.CLIENT_URL ?? "http://localhost:3000").toString();
+        const query = new URLSearchParams(params).toString();
+        return `${base}#${route}${query ? `?${query}` : ""}`;
+    }
+
+    /** User names end up in the subject line: keep them on one line. */
+    private static oneLine(value: string): string {
+        return value.replace(/[\r\n]+/g, " ").trim();
+    }
+
+    private static async send(to: string, subject: string, html: string, context: object): Promise<void> {
+        try {
+            const result = await EmailService.transporter.sendMail({
+                from: process.env.MAIL_FROM ?? "info@brunoglotz.com",
+                to,
+                subject,
+                html,
+            });
+            logger.info(`Sent mail: ${result.messageId}`);
+        } catch (error) {
+            logger.error({ error, ...context }, `Failed to send mail: ${subject}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Tells `target` that `requester` wants to be friends. The buttons open
+     * the app, where the request is accepted or declined after logging in.
+     */
+    static async sendFriendRequestMail(
+        target: Pick<IUser, "id" | "email">,
+        requester: Pick<IUser, "id" | "name">,
+        requestId: number,
+    ): Promise<void> {
+        const requestsUrl = EmailService.appUrl("/friends", { request: String(requestId) });
+        const html = await EmailService.getTemplate("friend-request", {
+            requesterName: requester.name,
+            acceptUrl: EmailService.appUrl("/friends", { request: String(requestId), action: "accept" }),
+            declineUrl: EmailService.appUrl("/friends", { request: String(requestId), action: "decline" }),
+            requestsUrl,
+            year: new Date().getFullYear().toString(),
+        });
+
+        await EmailService.send(
+            target.email,
+            `Studly | ${EmailService.oneLine(requester.name)} sent you a friend request`,
+            html,
+            { targetId: target.id, requestId },
+        );
+    }
+
+    /** Tells `target` they were invited to a project. */
+    static async sendProjectInviteMail(
+        target: Pick<IUser, "id" | "email">,
+        inviter: Pick<IUser, "id" | "name">,
+        project: { id: number, name: string },
+        inviteId: number,
+    ): Promise<void> {
+        const invitesUrl = EmailService.appUrl("/projects", { invite: String(inviteId) });
+        const html = await EmailService.getTemplate("project-invite", {
+            inviterName: inviter.name,
+            projectName: project.name,
+            acceptUrl: EmailService.appUrl("/projects", { invite: String(inviteId), action: "accept" }),
+            declineUrl: EmailService.appUrl("/projects", { invite: String(inviteId), action: "decline" }),
+            invitesUrl,
+            year: new Date().getFullYear().toString(),
+        });
+
+        await EmailService.send(
+            target.email,
+            `Studly | ${EmailService.oneLine(inviter.name)} invited you to "${EmailService.oneLine(project.name)}"`,
+            html,
+            { targetId: target.id, inviteId },
+        );
     }
 }

@@ -7,7 +7,7 @@ import { icon } from "../ui/icons.js";
 import { toast } from "../ui/toast.js";
 import { confirmDialog } from "../ui/modal.js";
 import { pageHeader, emptyState, button, subjectById, subjectPill, subjectColor, skeletonList } from "../ui/components.js";
-import { relativeDay } from "../util/date.js";
+import { relativeDayAt } from "../util/date.js";
 
 /* Worksheets live on the server. Each one can belong to a subject, which is
    shown as a folder; worksheets without a subject sit in "No subject". */
@@ -246,7 +246,7 @@ function worksheetRow(ws, { showSubject }) {
                 showSubject && subject && subjectPill(subject),
                 pending
                     ? "Uploading…"
-                    : [formatSize(ws.size), ws.createdAt && `Added ${relativeDay(ws.createdAt).toLowerCase()}`].filter(Boolean).join(" · "),
+                    : [formatSize(ws.size), ws.createdAt && `Added ${relativeDayAt(ws.createdAt).toLowerCase()}`].filter(Boolean).join(" · "),
             ),
         ),
         h(

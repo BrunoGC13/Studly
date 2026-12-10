@@ -94,6 +94,21 @@ function aiForm(fields, { topics, notes, files, worksheetIds } = {}) {
     return form;
 }
 
+/**
+ * Multipart body for project create/edit. `null` clears a field (sent as ""),
+ * `undefined` leaves it out; lists are JSON-encoded.
+ */
+function projectForm(fields, files = []) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) {
+        if (value === undefined) continue;
+        if (Array.isArray(value)) form.append(key, JSON.stringify(value));
+        else form.append(key, value === null ? "" : String(value));
+    }
+    files.forEach((file) => form.append("files", file, file.name));
+    return form;
+}
+
 /* --------------------------------------------------------------------------
    Endpoints — one object per backend controller.
    -------------------------------------------------------------------------- */
@@ -158,6 +173,62 @@ export const api = {
             request("/ai/quiz", {
                 form: aiForm({ subjectId, questions_needed: questions }, { topics, notes, files, worksheetIds }),
             }),
+    },
+
+    // Saved AI summaries (also hand-written ones) and quizzes.
+    summaries: {
+        list: () => request("/summaries/get", { body: {} }),
+        get: (summaryId) => request("/summaries/details", { body: { summaryId } }),
+        save: (summary) => request("/summaries/save", { body: summary }),
+        update: ({ summaryId, title, content }) => request("/summaries/edit", { method: "PUT", body: { summaryId, title, content } }),
+        remove: (summaryId) => request("/summaries/remove", { method: "DELETE", body: { summaryId } }),
+    },
+
+    quizzes: {
+        list: () => request("/quizzes/get", { body: {} }),
+        get: (quizId) => request("/quizzes/details", { body: { quizId } }),
+        save: (quiz) => request("/quizzes/save", { body: quiz }),
+        update: ({ quizId, title, questions }) => request("/quizzes/edit", { method: "PUT", body: { quizId, title, questions } }),
+        attempt: ({ quizId, score, total }) => request("/quizzes/attempt", { body: { quizId, score, total } }),
+        remove: (quizId) => request("/quizzes/remove", { method: "DELETE", body: { quizId } }),
+    },
+
+    // create/edit are multipart so files can be attached in the same request.
+    projects: {
+        list: () => request("/projects/get", { body: {} }),
+        get: (projectId) => request("/projects/details", { body: { projectId } }),
+        create: (fields, files) => request("/projects/create", { form: projectForm(fields, files) }),
+        update: (fields, files) => request("/projects/edit", { method: "PUT", form: projectForm(fields, files) }),
+        remove: (projectId) => request("/projects/remove", { method: "DELETE", body: { projectId } }),
+        file: (projectId, fileId) => request("/projects/file", { body: { projectId, fileId } }),
+        invite: (projectId, userIds) => request("/projects/invite", { body: { projectId, userIds } }),
+        invites: () => request("/projects/invites", { body: {} }),
+        respondInvite: (inviteId, accept) => request("/projects/invites/respond", { method: "PUT", body: { inviteId, accept } }),
+        cancelInvite: (inviteId) => request("/projects/invites/cancel", { method: "DELETE", body: { inviteId } }),
+        leave: (projectId) => request("/projects/leave", { body: { projectId } }),
+        addLink: (projectId, label, url) => request("/projects/links/add", { body: { projectId, label, url } }),
+        removeLink: (projectId, linkId) => request("/projects/links/remove", { method: "DELETE", body: { projectId, linkId } }),
+        /** Keeps only these members (owner only); used to remove someone. */
+        setMembers: (projectId, userIds) => request("/projects/edit", { method: "PUT", form: projectForm({ projectId, team_mates: userIds }) }),
+    },
+
+    friends: {
+        overview: () => request("/friends/get", { body: {} }),
+        browse: (search = "", page = 1) => request("/friends/users", { body: { search, page } }),
+        request: (userId) => request("/friends/request", { body: { userId } }),
+        respond: (requestId, accept) => request("/friends/respond", { method: "PUT", body: { requestId, accept } }),
+        cancel: (requestId) => request("/friends/cancel", { method: "DELETE", body: { requestId } }),
+        remove: (userId) => request("/friends/remove", { method: "DELETE", body: { userId } }),
+    },
+
+    // Read-only view of the project's GitHub repo, proxied by the backend.
+    github: {
+        repo: (projectId) => request("/projects/github/repo", { body: { projectId } }),
+        tree: (projectId, ref) => request("/projects/github/tree", { body: { projectId, ref } }),
+        contents: (projectId, path, ref) => request("/projects/github/contents", { body: { projectId, path, ref } }),
+        issues: (projectId, state, page = 1) => request("/projects/github/issues", { body: { projectId, state, page } }),
+        pulls: (projectId, state, page = 1) => request("/projects/github/pulls", { body: { projectId, state, page } }),
+        issue: (projectId, number) => request("/projects/github/issue", { body: { projectId, number } }),
     },
 
     // NOTE: habit.controller exists in the backend but is not mounted in
