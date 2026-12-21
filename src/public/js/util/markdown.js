@@ -1,3 +1,5 @@
+import { highlightCode, languageOf, LANGUAGE_NAMES } from "./highlight.js";
+
 /**
  * Small, safe Markdown renderer for AI output.
  *
@@ -60,11 +62,18 @@ function stash(list, marks, value) {
 function extract(src, ctx) {
     return String(src ?? "")
         .replace(/\r\n?/g, "\n")
-        .replace(/```[^\n]*\n([\s\S]*?)```/g, (_, body) => `\n${stash(ctx.fences, FENCE, body.replace(/\n$/, ""))}\n`)
+        .replace(/```([^\n]*)\n([\s\S]*?)```/g, (_, info, body) => `\n${stash(ctx.fences, FENCE, { lang: info.trim().split(/\s+/)[0], body: body.replace(/\n$/, "") })}\n`)
         .replace(/`([^`\n]+)`/g, (_, c) => stash(ctx.code, CODE, c))
         .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => stash(ctx.math, MATH, { tex, display: true }))
         .replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => stash(ctx.math, MATH, { tex, display: true }))
         .replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => stash(ctx.math, MATH, { tex, display: false }));
+}
+
+/** Fenced code block, coloured when its language is known (```ts, ```python…). */
+function renderFence({ lang, body }) {
+    const id = languageOf(lang);
+    if (!id) return `<pre><code>${escapeHtml(body)}</code></pre>`;
+    return `<pre class="hl" data-lang="${escapeHtml(LANGUAGE_NAMES[id] || id)}"><code class="language-${id}">${highlightCode(body, id)}</code></pre>`;
 }
 
 function renderMath({ tex, display }, katex) {
@@ -180,7 +189,7 @@ function renderBlocks(src, ctx, katex) {
             i++;
         } else if ((m = trimmed.match(RE.fence))) {
             flush();
-            out.push(`<pre><code>${escapeHtml(ctx.fences[m[1]])}</code></pre>`);
+            out.push(renderFence(ctx.fences[m[1]]));
             i++;
         } else if ((m = trimmed.match(RE.mathBlock)) && ctx.math[m[1]].display) {
             flush();

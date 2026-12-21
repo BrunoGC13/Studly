@@ -82,6 +82,26 @@ export async function request(path, { method = "POST", body, form, auth: withAut
     return json?.data;
 }
 
+/**
+ * Like request(), for endpoints that answer with a file instead of JSON.
+ * Resolves to a Blob; errors still come as the JSON envelope.
+ */
+export async function requestBlob(path, body) {
+    const headers = { Accept: "*/*", "Content-Type": "application/json" };
+    if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
+    let res;
+    try {
+        res = await fetch(BASE + path, { method: "POST", headers, body: JSON.stringify(body) });
+    } catch {
+        throw new ApiError("Network error — check your connection.", 0);
+    }
+    if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new ApiError(messageFrom(json, res), res.status, json?.details, json);
+    }
+    return res.blob();
+}
+
 function aiForm(fields, { topics, notes, files, worksheetIds } = {}) {
     const form = new FormData();
     for (const [key, value] of Object.entries(fields)) {
@@ -182,6 +202,11 @@ export const api = {
         save: (summary) => request("/summaries/save", { body: summary }),
         update: ({ summaryId, title, content }) => request("/summaries/edit", { method: "PUT", body: { summaryId, title, content } }),
         remove: (summaryId) => request("/summaries/remove", { method: "DELETE", body: { summaryId } }),
+        /** AI applies the change; returns { content, model } without saving. */
+        revise: (summaryId, instruction) => request("/summaries/revise", { body: { summaryId, instruction } }),
+        chat: (summaryId) => request("/summaries/chat", { body: { summaryId } }),
+        chatSend: (summaryId, message) => request("/summaries/chat/send", { body: { summaryId, message } }),
+        chatClear: (summaryId) => request("/summaries/chat/clear", { method: "DELETE", body: { summaryId } }),
     },
 
     quizzes: {
@@ -191,6 +216,11 @@ export const api = {
         update: ({ quizId, title, questions }) => request("/quizzes/edit", { method: "PUT", body: { quizId, title, questions } }),
         attempt: ({ quizId, score, total }) => request("/quizzes/attempt", { body: { quizId, score, total } }),
         remove: (quizId) => request("/quizzes/remove", { method: "DELETE", body: { quizId } }),
+        /** New AI questions; returns { questions, model } without saving. */
+        moreQuestions: (quizId, count, instruction) => request("/quizzes/more-questions", { body: { quizId, count, instruction } }),
+        chat: (quizId) => request("/quizzes/chat", { body: { quizId } }),
+        chatSend: (quizId, message) => request("/quizzes/chat/send", { body: { quizId, message } }),
+        chatClear: (quizId) => request("/quizzes/chat/clear", { method: "DELETE", body: { quizId } }),
     },
 
     // create/edit are multipart so files can be attached in the same request.
@@ -209,6 +239,40 @@ export const api = {
         addLink: (projectId, label, url) => request("/projects/links/add", { body: { projectId, label, url } }),
         removeLink: (projectId, linkId) => request("/projects/links/remove", { method: "DELETE", body: { projectId, linkId } }),
         /** Keeps only these members (owner only); used to remove someone. */
+        // Prototypes, ideas board, comments and history. Board calls return { ideas, prototypes }.
+        work: (projectId) => request("/projects/work", { body: { projectId } }),
+        createPrototype: (fields, files) => request("/projects/prototypes/create", { form: projectForm(fields, files) }),
+        updatePrototype: (fields, files) => request("/projects/prototypes/edit", { method: "PUT", form: projectForm(fields, files) }),
+        addPrototypeImages: (projectId, prototypeId, images, captions) => {
+            const form = new FormData();
+            form.append("projectId", String(projectId));
+            form.append("prototypeId", String(prototypeId));
+            if (captions?.some(Boolean)) form.append("captions", JSON.stringify(captions.map((c) => c || null)));
+            images.forEach((image) => form.append("images", image, image.name));
+            return request("/projects/prototypes/images/add", { form });
+        },
+        editPrototypeImage: (projectId, imageId, fields) => request("/projects/prototypes/images/edit", { method: "PUT", body: { projectId, imageId, ...fields } }),
+        removePrototypeImage: (projectId, imageId) => request("/projects/prototypes/images/remove", { method: "DELETE", body: { projectId, imageId } }),
+        /** The image as a Blob. */
+        prototypeImage: (projectId, imageId) => requestBlob("/projects/prototypes/image", { projectId, imageId }),
+        removePrototype: (projectId, prototypeId) => request("/projects/prototypes/remove", { method: "DELETE", body: { projectId, prototypeId } }),
+        prototypeFile: (projectId, fileId) => request("/projects/prototypes/file", { body: { projectId, fileId } }),
+        createIdea: (projectId, title, description) => request("/projects/ideas/create", { body: { projectId, title, description } }),
+        updateIdea: (projectId, ideaId, fields) => request("/projects/ideas/edit", { method: "PUT", body: { projectId, ideaId, ...fields } }),
+        removeIdea: (projectId, ideaId) => request("/projects/ideas/remove", { method: "DELETE", body: { projectId, ideaId } }),
+        voteIdea: (projectId, ideaId, vote) => request("/projects/ideas/vote", { method: "PUT", body: { projectId, ideaId, vote } }),
+        setIdeaStatus: (projectId, ideaId, status, note) => request("/projects/ideas/status", { method: "PUT", body: { projectId, ideaId, status, note } }),
+        setIdeaPlan: (projectId, ideaId, implementationPlan, testPlan) =>
+            request("/projects/ideas/plan", { method: "PUT", body: { projectId, ideaId, implementationPlan, testPlan } }),
+        linkIdea: (projectId, ideaId, prototypeId, linked) => request("/projects/ideas/link", { method: "PUT", body: { projectId, ideaId, prototypeId, linked } }),
+        addTask: (projectId, ideaId, kind, text) => request("/projects/ideas/tasks/add", { body: { projectId, ideaId, kind, text } }),
+        setTaskDone: (projectId, taskId, done) => request("/projects/ideas/tasks/done", { method: "PUT", body: { projectId, taskId, done } }),
+        removeTask: (projectId, taskId) => request("/projects/ideas/tasks/remove", { method: "DELETE", body: { projectId, taskId } }),
+        comments: (projectId, targetType, targetId) => request("/projects/comments", { body: { projectId, targetType, targetId } }),
+        addComment: (projectId, targetType, targetId, body) => request("/projects/comments/add", { body: { projectId, targetType, targetId, body } }),
+        removeComment: (projectId, commentId) => request("/projects/comments/remove", { method: "DELETE", body: { projectId, commentId } }),
+        history: (projectId, filters = {}) => request("/projects/history", { body: { projectId, ...filters } }),
+        historyPeople: (projectId) => request("/projects/history/people", { body: { projectId } }),
         setMembers: (projectId, userIds) => request("/projects/edit", { method: "PUT", form: projectForm({ projectId, team_mates: userIds }) }),
     },
 

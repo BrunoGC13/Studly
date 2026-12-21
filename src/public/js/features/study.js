@@ -16,6 +16,7 @@ import { renderMarkdown, renderInline, loadKatex, hasMath } from "../util/markdo
 import { openExamForm } from "./exams.js";
 import { openSubjectForm } from "./subjects.js";
 import { worksheetPicker } from "./worksheets.js";
+import { openAddText, openReviseSummary, mountQuizEditor, chatPanel } from "./study-tools.js";
 
 /* Summaries and quizzes are saved to your account. Lists hold only the
    metadata; the full text / questions are loaded when one is opened. */
@@ -751,6 +752,12 @@ const summaryTitle = (entry) => entry.title || entry.exam?.name || "Summary";
 
 function mountSummary(root, entry) {
     const prose = h("article", { class: "card prose" });
+    // Chatting and changes need the summary saved to the account.
+    const chat = entry.draft ? null : chatPanel("summary", entry);
+    const onSaved = (saved) => {
+        patchEntry("summaries", entry.id, toSummary(saved));
+        navigate(`/study?summary=${entry.id}`);
+    };
     withMath([entry.summary], () => (prose.innerHTML = renderMarkdown(entry.summary)));
 
     const copy = async () => {
@@ -777,6 +784,8 @@ function mountSummary(root, entry) {
             actions: [
                 button("Copy", { iconName: "copy", onClick: copy }),
                 !entry.draft && button("Edit", { iconName: "edit", onClick: () => openSummaryEditor(entry) }),
+                !entry.draft && button("Add text", { iconName: "plus", onClick: () => openAddText(entry, onSaved) }),
+                !entry.draft && button("Change with AI", { iconName: "sparkles", onClick: () => openReviseSummary(entry, onSaved) }),
                 entry.kind !== "custom" && button("Regenerate", {
                     iconName: "refresh",
                     onClick: () =>
@@ -807,13 +816,16 @@ function mountSummary(root, entry) {
         metaLine(entry),
         detailsBlock(entry),
         prose,
+        chat?.el,
     );
+    return () => chat?.dispose();
 }
 
 /* ---------- Quiz player ---------- */
 
 function mountQuiz(root, entry) {
     const stage = h("div", { class: "quiz-stage" });
+    const chat = entry.draft ? null : chatPanel("quiz", entry);
     const questions = entry.questions || [];
     const letters = ["A", "B", "C", "D", "E", "F"];
     let round;
@@ -968,6 +980,17 @@ function mountQuiz(root, entry) {
                                     : h("span", { html: `Your answer: ${renderInline(round.answers[i])} · Correct: <strong>${renderInline(q.answer)}</strong>` }),
                             ),
                         ),
+                        !ok &&
+                            chat &&
+                            h(
+                                "div",
+                                { class: "row-actions quiz-ask" },
+                                button("Why?", {
+                                    size: "sm",
+                                    iconName: "sparkles",
+                                    onClick: () => chat.open(`Question ${i + 1}: "${q.question}" — I answered "${round.answers[i]}". Why is "${q.answer}" correct and my answer wrong?`),
+                                }),
+                            ),
                     );
                 }),
             );
@@ -1006,7 +1029,8 @@ function mountQuiz(root, entry) {
             description: `${questions.length} question${questions.length === 1 ? "" : "s"}${entry.attempts?.length ? ` · Best ${best()}/${questions.length}` : ""}`,
             iconName: "quiz",
             actions: [
-                !entry.draft && button("Rename", { iconName: "edit", onClick: () => openRenameQuiz(entry) }),
+                !entry.draft && button("Edit questions", { iconName: "edit", onClick: () => navigate(`/study?quiz=${entry.id}&edit=1`) }),
+                !entry.draft && button("Rename", { onClick: () => openRenameQuiz(entry) }),
                 h(
                 "button",
                 {
@@ -1023,12 +1047,16 @@ function mountQuiz(root, entry) {
         metaLine(entry),
         detailsBlock(entry),
         stage,
+        chat?.el,
     );
 
     if (questions.length) start();
-    else mount(stage, emptyState({ iconName: "quiz", title: "This quiz has no questions", text: "Generate a new one to start practising." }));
+    else mount(stage, emptyState({ iconName: "quiz", title: "This quiz has no questions", text: "Add some yourself or with AI.", action: !entry.draft && button("Edit questions", { variant: "primary", iconName: "edit", onClick: () => navigate(`/study?quiz=${entry.id}&edit=1`) }) }));
 
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+        document.removeEventListener("keydown", onKey);
+        chat?.dispose();
+    };
 }
 
 /* ---------- List view ---------- */
@@ -1226,7 +1254,20 @@ function mountList(root, params) {
 /* ---------- Router entry ---------- */
 
 /** Loads the entry, then renders it; the list is shown if it's gone. */
-function mountDetail(root, kind, id) {
+/** The question editor of a saved quiz (#/study?quiz=4&edit=1). */
+function mountQuizEdit(root, entry) {
+    return mountQuizEditor(root, entry, {
+        onSave: async (questions) => {
+            const saved = toQuiz(await api.quizzes.update({ quizId: entry.id, questions }));
+            patchEntry("quizzes", entry.id, saved);
+            toast.success(`Saved ${questions.length} question${questions.length === 1 ? "" : "s"}`);
+            navigate(`/study?quiz=${entry.id}`);
+        },
+        onCancel: () => navigate(`/study?quiz=${entry.id}`),
+    });
+}
+
+function mountDetail(root, kind, id, params = {}) {
     let cleanup = null;
     let disposed = false;
     const loading = h("div", null, backLink(kind), skeletonList(5));
@@ -1237,7 +1278,7 @@ function mountDetail(root, kind, id) {
             if (disposed) return;
             loading.remove();
             if (!entry) throw Object.assign(new Error("gone"), { status: 404 });
-            cleanup = kind === "quizzes" ? mountQuiz(root, entry) : mountSummary(root, entry);
+            cleanup = kind === "quizzes" ? (params.edit && !entry.draft ? mountQuizEdit(root, entry) : mountQuiz(root, entry)) : mountSummary(root, entry);
         })
         .catch((err) => {
             if (disposed) return;
@@ -1255,7 +1296,7 @@ function mountDetail(root, kind, id) {
 
 function mountView(root, params = {}) {
     if (params.summary) return mountDetail(root, "summaries", params.summary);
-    if (params.quiz) return mountDetail(root, "quizzes", params.quiz);
+    if (params.quiz) return mountDetail(root, "quizzes", params.quiz, params);
     return mountList(root, params);
 }
 

@@ -4,7 +4,20 @@ import { resConstructor } from "../util/res.constructor";
 import { authenticateToken } from "../middleware/auth.middleware";
 import { getAuthenticatedUserId } from "../util/auth.util";
 import QuizService from "../services/quiz.service";
-import { QuizAttemptSchema, QuizEditSchema, QuizIdSchema, QuizSaveSchema } from "../schemas/saved.schem";
+import AIService from "../services/ai.service";
+import UserService from "../services/user.service";
+import StudyChatService from "../services/study-chat.service";
+import { AppError } from "../util/app.error";
+import {
+    MAX_QUESTIONS,
+    QuizAttemptSchema,
+    QuizChatSchema,
+    QuizChatSendSchema,
+    QuizEditSchema,
+    QuizIdSchema,
+    QuizMoreQuestionsSchema,
+    QuizSaveSchema
+} from "../schemas/saved.schem";
 
 const router = Router();
 
@@ -73,6 +86,60 @@ router.delete("/remove", authenticateToken, validate(QuizIdSchema), async (req, 
     return res.status(200).json(
         resConstructor(req, false, true, "Successfully deleted quiz!", 200)
     );
+});
+
+/* ---------- More questions with AI ---------- */
+
+/**
+ * New questions for the quiz, NOT saved: the student picks which ones to
+ * keep and saves them with /edit. One AI action.
+ */
+router.post("/more-questions", authenticateToken, async (req, res) => {
+    const { body } = QuizMoreQuestionsSchema.parse({ body: req.body ?? {} });
+    const userId = getAuthenticatedUserId(req);
+
+    const [quiz, user] = await Promise.all([
+        QuizService.getSpecific({ id: body.quizId, userId }),
+        UserService.getUserById(userId)
+    ]);
+    if (!user) throw new AppError("No user found!", 404);
+
+    const existing = quiz.questions ?? [];
+    const room = MAX_QUESTIONS - existing.length;
+    if (room <= 0) throw new AppError(`A quiz can have up to ${MAX_QUESTIONS} questions.`, 400);
+
+    const result = await AIService.generateMoreQuestions({
+        user,
+        title: quiz.title,
+        subjectName: quiz.subject?.name,
+        topics: quiz.provided_information,
+        notes: quiz.additional_data,
+        existing,
+        count: Math.min(body.count, room),
+        instruction: body.instruction
+    });
+
+    return res.status(200).json(
+        resConstructor(req, false, true, "Generated new questions", 200, { data: result })
+    );
+});
+
+/* ---------- Chat about the quiz ---------- */
+
+router.post("/chat", authenticateToken, validate(QuizChatSchema), async (req, res) => {
+    const result = await StudyChatService.list(getAuthenticatedUserId(req), "quiz", req.body.quizId);
+    return res.status(200).json(resConstructor(req, false, true, "Retrieved chat", 200, { data: result }));
+});
+
+router.post("/chat/send", authenticateToken, async (req, res) => {
+    const { body } = QuizChatSendSchema.parse({ body: req.body ?? {} });
+    const result = await StudyChatService.send(getAuthenticatedUserId(req), "quiz", body.quizId, body.message);
+    return res.status(200).json(resConstructor(req, false, true, "Answered", 200, { data: result }));
+});
+
+router.delete("/chat/clear", authenticateToken, validate(QuizChatSchema), async (req, res) => {
+    const result = await StudyChatService.clear(getAuthenticatedUserId(req), "quiz", req.body.quizId);
+    return res.status(200).json(resConstructor(req, false, true, "Chat cleared", 200, { data: result }));
 });
 
 export default router;

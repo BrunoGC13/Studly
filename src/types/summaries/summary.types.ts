@@ -220,3 +220,22 @@ export interface SavedQuiz {
     createdAt: Date,
     updatedAt: Date
 }
+
+/* ---------- Changing saved items with AI ---------- */
+
+export interface MoreQuestionsInput {
+    user: IUser,
+    title: string,
+    subjectName?: string | null,
+    topics: string[],
+    notes: string[],
+    existing: Question[],
+    count: number,
+    instruction?: string | null
+}
+
+export interface ChatTurn {
+    role: "user" | "assistant",
+    content: string
+}
+

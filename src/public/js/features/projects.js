@@ -14,6 +14,8 @@ import { daysUntil, formatLong, relativeDay, relativeDayAt } from "../util/date.
 import { renderMarkdown, loadKatex, hasMath } from "../util/markdown.js";
 import { formatSize } from "./worksheets.js";
 import { friendList, loadFriends } from "./friends.js";
+import { createHighlighter, highlightLines, languageOf, LANGUAGE_NAMES } from "../util/highlight.js";
+import { mountPrototypes, mountIdeas, mountHistory, recentActivitySection } from "./project-work.js";
 
 /*
  * Projects: details, attached files and — when the project has a GitHub
@@ -23,6 +25,7 @@ import { friendList, loadFriends } from "./friends.js";
  *   #/projects?id=4&tab=code&ref=main&path=src/app.ts
  *   #/projects?id=4&tab=pulls&state=closed
  *   #/projects?id=4&tab=issues&number=12
+ *   #/projects?id=4&tab=ideas&idea=7          (see project-work.js)
  * so the browser's back button and links work as on GitHub.
  */
 
@@ -75,9 +78,9 @@ export function parseGitHubLink(link) {
 
 /* ---------- Helpers ---------- */
 
-const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
-function timeAgo(value) {
+export function timeAgo(value) {
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return "";
     const s = Math.round((Date.now() - d.getTime()) / 1000);
@@ -106,7 +109,7 @@ function withMath(texts, fn) {
     if (!window.katex && texts.some(hasMath)) loadKatex().then((k) => k && fn());
 }
 
-function markdownBlock(src, className = "prose gh-markdown") {
+export function markdownBlock(src, className = "prose gh-markdown") {
     const el = h("div", { class: className });
     if (!src?.trim()) {
         el.append(h("p", { class: "muted" }, "No description provided."));
@@ -130,7 +133,7 @@ function errorState(err, retry) {
     });
 }
 
-const projectUrl = (id, params = {}) => {
+export const projectUrl = (id, params = {}) => {
     const q = new URLSearchParams({ id: String(id) });
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
     return `#/projects?${q}`;
@@ -525,7 +528,7 @@ function upsert(project) {
 
 /* ---------- Forms ---------- */
 
-function fileAttach() {
+export function fileAttach() {
     let files = [];
     const list = h("div", { class: "chips attach-list" });
     const input = h("input", {
@@ -637,7 +640,7 @@ async function deleteProject(project) {
 
 /* ---------- Attached files ---------- */
 
-function base64ToBlob(data, type) {
+export function base64ToBlob(data, type) {
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     return new Blob([bytes], { type: type || "application/octet-stream" });
 }
@@ -822,6 +825,7 @@ function mountOverview(body, project, rerender) {
         ),
         linksSection(project, rerender),
         repo && h("section", { class: "section" }, repoCard(project)),
+        recentActivitySection(project),
         membersSection(project, rerender),
         filesSection(project, rerender),
     );
@@ -926,11 +930,14 @@ function folderTable(project, entries, path, ref) {
 }
 
 /** Source with line numbers (the numbers come from CSS, so copying skips them). */
-const allLines = (lines) =>
-    h("pre", { class: "gh-code" }, h("code", null, lines.map((line, i) => h("span", { class: "gh-line" }, h("span", { class: "gh-ln", "data-n": String(i + 1) }), line + "\n"))));
+/** Numbered lines; `html` is already escaped and highlighted (see util/highlight.js). */
+const allLines = (html) =>
+    h("pre", { class: "gh-code hl" }, h("code", null, html.map((line, i) => h("span", { class: "gh-line" }, h("span", { class: "gh-ln", "data-n": String(i + 1) }), h("span", { html: line }), "\n"))));
 
-function codeLines(text) {
-    const lines = text.replace(/\n$/, "").split("\n");
+/** Code with line numbers, coloured for the file's language. */
+function codeLines(text, path) {
+    const source = text.replace(/\n$/, "");
+    const lines = highlightLines(source, languageOf(path));
     const pre = allLines(lines.slice(0, MAX_LINES));
     if (lines.length <= MAX_LINES) return pre;
     return h(
@@ -982,7 +989,7 @@ function fileView(project, repo, file, ref) {
 
     function renderBody() {
         if (file.content != null) {
-            return mount(body, mode === "preview" ? markdownBlock(file.content, "prose gh-markdown gh-readme") : codeLines(file.content));
+            return mount(body, mode === "preview" ? markdownBlock(file.content, "prose gh-markdown gh-readme") : codeLines(file.content, file.path));
         }
         if (isImage(file.path) && file.download_url && !repo.private) {
             return mount(body, h("div", { class: "gh-image" }, h("img", { src: file.download_url, alt: file.name })));
@@ -1017,6 +1024,7 @@ function fileView(project, repo, file, ref) {
             { class: "gh-file-head" },
             toggle,
             h("span", { class: "gh-file-info" }, [lineCount != null && plural(lineCount, "line"), formatSize(file.size)].filter(Boolean).join(" · ")),
+            file.content != null && languageOf(file.path) && h("span", { class: "gh-lang-tag" }, h("span", { class: `gh-lang-dot lang-${languageOf(file.path)}` }), LANGUAGE_NAMES[languageOf(file.path)]),
             h("span", { class: "spacer" }),
             file.content != null && h("button", { class: "icon-btn", type: "button", title: "Copy", "aria-label": "Copy file contents", onClick: copy }, icon("copy")),
             file.download_url && !repo.private && h("a", { class: "icon-btn", href: file.download_url, target: "_blank", rel: "noopener noreferrer", title: "Raw", "aria-label": "Open raw file" }, icon("code")),
@@ -1079,7 +1087,7 @@ async function mountCode(body, project, params, isDisposed) {
                         "div",
                         { class: "card gh-file gh-readme-card" },
                         h("div", { class: "gh-file-head" }, icon("book", { size: 15 }), h("strong", null, baseName(readmeEntry.path))),
-                        isMarkdown(readmeEntry.path) ? markdownBlock(file.content, "prose gh-markdown gh-readme") : codeLines(file.content),
+                        isMarkdown(readmeEntry.path) ? markdownBlock(file.content, "prose gh-markdown gh-readme") : codeLines(file.content, readmeEntry.path),
                     ),
                 );
             })
@@ -1220,21 +1228,46 @@ async function mountList(body, project, tab, params, isDisposed) {
 
 /* ---------- Pull request diff ---------- */
 
-function diffView(patch) {
-    const lines = patch.split("\n");
+/**
+ * A unified diff, coloured for the file's language. The old and new side
+ * keep their own highlighter, so a comment opened in removed lines doesn't
+ * colour the added ones; both restart at every hunk.
+ */
+function diffView(patch, filename) {
+    const lang = languageOf(filename);
+    const before = createHighlighter(lang);
+    const after = createHighlighter(lang);
+
     return h(
         "pre",
-        { class: "gh-diff" },
+        { class: "gh-diff hl" },
         h(
             "code",
             null,
-            lines.map((line) =>
-                h(
+            patch.split("\n").map((line) => {
+                if (line.startsWith("@@")) {
+                    before.reset();
+                    after.reset();
+                    return h("span", { class: "gh-diff-line hunk" }, line + "\n");
+                }
+                if (line.startsWith("\\")) return h("span", { class: "gh-diff-line note" }, line + "\n"); // "\ No newline at end of file"
+                const sign = line[0] === "+" || line[0] === "-" ? line[0] : " ";
+                const code = line.slice(1);
+                let html;
+                if (sign === "+") html = after.line(code);
+                else if (sign === "-") html = before.line(code);
+                else {
+                    before.line(code);
+                    html = after.line(code);
+                }
+                return h(
                     "span",
-                    { class: ["gh-diff-line", line.startsWith("@@") ? "hunk" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : null] },
-                    line + "\n",
-                ),
-            ),
+                    { class: ["gh-diff-line", sign === "+" ? "add" : sign === "-" ? "del" : null] },
+                    h("span", { class: "gh-diff-sign" }, sign === " " ? " " : sign),
+                    h("span", { html }),
+                    "\n",
+                );
+            }),
         ),
     );
 }
@@ -1258,7 +1291,7 @@ function changedFiles(pull, htmlUrl) {
                     h("span", { class: "gh-del" }, `−${f.deletions}`),
                 ),
                 f.patch
-                    ? diffView(f.patch)
+                    ? diffView(f.patch, f.filename)
                     : h(
                           "p",
                           { class: "gh-diff-empty" },
@@ -1375,6 +1408,9 @@ function tabBar(project, active, repoInfo) {
     const count = (n) => (n != null ? h("span", { class: "gh-tab-count" }, compact(n)) : null);
     const tabs = [
         ["overview", "Overview", "home"],
+        ["prototypes", "Prototypes", "layers"],
+        ["ideas", "Ideas", "lightbulb"],
+        ["history", "History", "history"],
         repo && ["code", "Code", "code"],
         repo && ["issues", "Issues", "issue", repoInfo?.counts.issues.open],
         repo && ["pulls", "Pull requests", "pr", repoInfo?.counts.pulls.open],
@@ -1389,9 +1425,13 @@ function tabBar(project, active, repoInfo) {
     );
 }
 
+/** Tabs every project has, and tabs that need a GitHub repo. */
+const WORK_TABS = ["prototypes", "ideas", "history"];
+const REPO_TABS = ["code", "issues", "pulls"];
+
 function mountProject(root, params) {
     const id = Number(params.id);
-    const tab = ["code", "issues", "pulls"].includes(params.tab) ? params.tab : "overview";
+    const tab = [...WORK_TABS, ...REPO_TABS].includes(params.tab) ? params.tab : "overview";
     let disposed = false;
     const isDisposed = () => disposed;
 
@@ -1433,14 +1473,20 @@ function mountProject(root, params) {
             if (repo) gh.repo(id).then((info) => !disposed && mount(tabsSlot, tabBar(project, tab, info)), () => {});
 
             const rerenderOverview = () => mountOverview(body, project, rerenderOverview);
-            if (tab !== "overview" && !repo) {
+            if (REPO_TABS.includes(tab) && !repo) {
                 history.replaceState(null, "", projectUrl(id));
                 return rerenderOverview();
             }
 
             const run = () => {
                 const job =
-                    tab === "code"
+                    tab === "prototypes"
+                        ? mountPrototypes(body, project, params, isDisposed)
+                        : tab === "ideas"
+                        ? mountIdeas(body, project, params, isDisposed)
+                        : tab === "history"
+                        ? mountHistory(body, project, params, isDisposed)
+                        : tab === "code"
                         ? mountCode(body, project, params, isDisposed)
                         : tab === "overview"
                           ? Promise.resolve(rerenderOverview())

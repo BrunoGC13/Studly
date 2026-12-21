@@ -88,3 +88,31 @@ export const QuizIdSchema = z.object({
         quizId: z.int().positive()
     })
 });
+
+/* ---------- Changing with AI and chatting ---------- */
+
+export const SummaryReviseSchema = z.object({
+    body: z.object({
+        summaryId: z.int().positive(),
+        // What to change, e.g. "add an example to section 2".
+        instruction: z.string().trim().min(1).max(2000)
+    })
+});
+
+/** Max questions a quiz can hold (see `questions` above). */
+export const MAX_QUESTIONS = 50;
+
+export const QuizMoreQuestionsSchema = z.object({
+    body: z.object({
+        quizId: z.int().positive(),
+        count: z.int().min(1).max(20),
+        instruction: z.string().trim().max(1000).nullable().optional()
+    })
+});
+
+export const SummaryChatSchema = z.object({ body: z.object({ summaryId: z.int().positive() }) });
+export const QuizChatSchema = z.object({ body: z.object({ quizId: z.int().positive() }) });
+
+const chatMessage = z.string().trim().min(1).max(4000);
+export const SummaryChatSendSchema = z.object({ body: z.object({ summaryId: z.int().positive(), message: chatMessage }) });
+export const QuizChatSendSchema = z.object({ body: z.object({ quizId: z.int().positive(), message: chatMessage }) });

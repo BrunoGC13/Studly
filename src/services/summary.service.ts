@@ -1,6 +1,7 @@
 import pool from "../db/pool.db";
 import { AppError } from "../util/app.error";
 import logger from "../util/logger";
+import StudyChatService from "./study-chat.service";
 import {
     SavedItemInput,
     SavedSummary,
@@ -176,6 +177,7 @@ async function remove(data: SavedItemInput): Promise<void> {
     try {
         const result = await pool.query(`DELETE FROM summaries WHERE id = $1 AND owner = $2`, [data.id, data.userId]);
         if (result.rowCount !== 1) throw new AppError("Summary not found!", 404);
+        await StudyChatService.removeFor(pool, data.userId, "summary", data.id);
     } catch (err) {
         rethrow(err);
     }

@@ -1,7 +1,8 @@
 import pool from "../db/pool.db";
 import { AppError } from "../util/app.error";
 import logger from "../util/logger";
-import { Pool, PoolClient } from "pg";
+import { Db, access, rethrow, transaction } from "./project.common";
+import ActivityService from "./project.activity.service";
 import {
     Project,
     ProjectFile,
@@ -24,8 +25,6 @@ import { IUser, PublicUser } from "../types/user.types";
 import { EmailService } from "./email.service";
 import FriendService from "./friend.service";
 
-type Db = Pool | PoolClient;
-
 /** Project row plus the owner's name. */
 type ProjectRow = ProjectRecord & { owner_name: string };
 /** Pending invite row with the invited user and who invited them. */
@@ -38,6 +37,9 @@ type InviteRow = {
     inviter_id: number | null,
     inviter_name: string | null
 };
+/** Readable names of the project columns, for the history. */
+const FIELD_LABEL: Record<string, string> = { name: "name", description: "description", github_link: "GitHub link", due_to: "due date" };
+
 /** File row without the contents. */
 type FileRow = Omit<ProjectFileRecord, "data"> & { size: number; uploaded_by_name: string | null };
 
@@ -45,29 +47,6 @@ const FILE_COLUMNS = `
     f.id, f.project_id, f.name, f.mimetype, octet_length(f.data)::int AS size,
     f.uploaded_by, u.name AS uploaded_by_name, f.createdat
 `;
-
-function rethrow(err: unknown): never {
-    if (err instanceof AppError) throw err;
-
-    logger.error(err);
-    throw new AppError("Internal Server Error", 500);
-}
-
-/** Runs `fn` in a transaction and rolls back if it throws. */
-async function transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await pool.connect();
-    try {
-        await client.query("BEGIN");
-        const result = await fn(client);
-        await client.query("COMMIT");
-        return result;
-    } catch (err) {
-        await client.query("ROLLBACK").catch((rollbackErr) => logger.error(rollbackErr));
-        rethrow(err);
-    } finally {
-        client.release();
-    }
-}
 
 function toFile(row: FileRow): ProjectFile {
     return {
@@ -169,27 +148,6 @@ async function loadProjects(db: Db, ids: number[]): Promise<Project[]> {
         });
 }
 
-/**
- * Checks the user is the owner or a member of the project. Answers 404 in
- * both "doesn't exist" and "not yours" cases, so ids can't be probed.
- */
-async function access(db: Db, projectId: number, userId: number, { lock = false } = {}): Promise<{ isOwner: boolean }> {
-    const result = await db.query<{ owner: number; member: boolean }>(
-        `SELECT p.owner,
-                EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = $2) AS member
-         FROM projects p
-         WHERE p.id = $1
-         ${lock ? "FOR UPDATE" : ""}`,
-        [projectId, userId]
-    );
-
-    const row = result.rows[0];
-    if (!row || (row.owner !== userId && !row.member)) {
-        throw new AppError("Project not found!", 404);
-    }
-    return { isOwner: row.owner === userId };
-}
-
 /** Dedupes the team mates, drops the owner and checks every user exists. */
 async function checkTeamMates(db: Db, teamMates: number[], ownerId: number): Promise<number[]> {
     const ids = [...new Set(teamMates)].filter((id) => id !== ownerId);
@@ -246,6 +204,10 @@ async function create(data: ProjectInputCreation): Promise<Project> {
         const projectId = result.rows[0].id;
         await setMembers(client, projectId, userId, []);
         await insertFiles(client, projectId, data.files ?? [], userId);
+        await ActivityService.log(client, {
+            projectId, actorId: userId, action: "project.created", targetType: "project", targetId: projectId, targetLabel: name.trim(),
+            summary: data.files?.length ? `with ${data.files.length} file${data.files.length === 1 ? "" : "s"}` : undefined
+        });
         // Team mates have to agree to join: they get an invite.
         const emails = await insertInvites(client, projectId, userId, data.team_mates ?? []);
 
@@ -307,9 +269,25 @@ async function edit(data: ProjectUpdateInput): Promise<Project> {
         if (data.due_to !== undefined) updates.push(["due_to", data.due_to]);
 
         if (updates.length) {
+            const before = await client.query<ProjectRecord>(`SELECT * FROM projects WHERE id = $1`, [projectId]);
             // Column names come from the fixed list above, never from the request.
             const set = updates.map(([column], i) => `${column} = $${i + 2}`).join(", ");
             await client.query(`UPDATE projects SET ${set} WHERE id = $1`, [projectId, ...updates.map(([, value]) => value)]);
+
+            const old = before.rows[0] as unknown as Record<string, unknown>;
+            const same = (column: string, value: unknown) => {
+                const prev = old[column];
+                if (prev instanceof Date) return value != null && prev.toISOString().slice(0, 10) === String(value);
+                return (prev ?? null) === (value ?? null);
+            };
+            const changed = updates.filter(([column, value]) => !same(column, value)).map(([column]) => FIELD_LABEL[column] ?? column);
+            if (changed.length) {
+                await ActivityService.log(client, {
+                    projectId, actorId: userId, action: "project.updated", targetType: "project", targetId: projectId,
+                    targetLabel: (updates.find(([c]) => c === "name")?.[1] as string) ?? String(old.name),
+                    summary: `changed ${changed.join(", ")}`
+                });
+            }
         }
 
         if (data.team_mates !== undefined) {
@@ -322,21 +300,42 @@ async function edit(data: ProjectUpdateInput): Promise<Project> {
             if (data.team_mates.some((id) => id !== ownerId && !currentIds.has(id))) {
                 throw new AppError("New team mates have to be invited — they join once they accept.", 400);
             }
-            await setMembers(client, projectId, ownerId, await checkTeamMates(client, data.team_mates, ownerId));
+            const kept = await checkTeamMates(client, data.team_mates, ownerId);
+            await setMembers(client, projectId, ownerId, kept);
+
+            const removedIds = [...currentIds].filter((id) => id !== ownerId && !kept.includes(id));
+            if (removedIds.length) {
+                const names = await client.query<{ id: number, name: string }>(`SELECT id, name FROM users WHERE id = ANY($1::int[])`, [removedIds]);
+                for (const person of names.rows) {
+                    await ActivityService.log(client, {
+                        projectId, actorId: userId, action: "member.removed", targetType: "member", targetId: person.id, targetLabel: person.name
+                    });
+                }
+            }
         }
 
         const removeIds = [...new Set(data.removeFileIds ?? [])];
         if (removeIds.length) {
-            const removed = await client.query(
-                `DELETE FROM project_files WHERE project_id = $1 AND id = ANY($2::int[])`,
+            const removed = await client.query<{ id: number, name: string }>(
+                `DELETE FROM project_files WHERE project_id = $1 AND id = ANY($2::int[]) RETURNING id, name`,
                 [projectId, removeIds]
             );
             if (removed.rowCount !== removeIds.length) {
                 throw new AppError("File not found!", 404);
             }
+            for (const file of removed.rows) {
+                await ActivityService.log(client, {
+                    projectId, actorId: userId, action: "file.removed", targetType: "file", targetId: file.id, targetLabel: file.name
+                });
+            }
         }
 
         await insertFiles(client, projectId, data.files ?? [], userId);
+        for (const file of data.files ?? []) {
+            await ActivityService.log(client, {
+                projectId, actorId: userId, action: "file.uploaded", targetType: "file", targetLabel: file.originalname
+            });
+        }
 
         const [project] = await loadProjects(client, [projectId]);
         return project;
@@ -429,6 +428,13 @@ async function insertInvites(db: Db, projectId: number, inviterId: number, invit
     const project = await db.query<{ id: number, name: string }>(`SELECT id, name FROM projects WHERE id = $1`, [projectId]);
     const inviter = people.rows.find((p) => p.id === inviterId)!;
 
+    for (const row of inserted.rows) {
+        const person = people.rows.find((p) => p.id === row.invitee)!;
+        await ActivityService.log(db, {
+            projectId, actorId: inviterId, action: "invite.sent", targetType: "invite", targetId: person.id, targetLabel: person.name
+        });
+    }
+
     return inserted.rows.map((row) => ({
         inviteId: row.id,
         target: people.rows.find((p) => p.id === row.invitee)!,
@@ -507,6 +513,11 @@ async function respondInvite(userId: number, inviteId: number, accept: boolean):
         );
         const projectId = removed.rows[0]?.project_id;
         if (!projectId) throw new AppError("This invitation doesn't exist anymore.", 404);
+
+        await ActivityService.log(client, {
+            projectId, actorId: userId, action: accept ? "member.joined" : "invite.declined", targetType: "member", targetId: userId,
+            targetLabel: (await client.query<{ name: string }>(`SELECT name FROM users WHERE id = $1`, [userId])).rows[0]?.name
+        });
         if (!accept) return null;
 
         await client.query(
@@ -524,15 +535,21 @@ async function respondInvite(userId: number, inviteId: number, accept: boolean):
 /** Owner only: withdraws an invite that wasn't answered yet. */
 async function cancelInvite(userId: number, inviteId: number): Promise<Project> {
     return transaction(async (client) => {
-        const result = await client.query<{ project_id: number }>(
+        const result = await client.query<{ project_id: number, invitee: number }>(
             `DELETE FROM project_invites i
              USING projects p
              WHERE i.id = $1 AND p.id = i.project_id AND p.owner = $2
-             RETURNING i.project_id`,
+             RETURNING i.project_id, i.invitee`,
             [inviteId, userId]
         );
         const projectId = result.rows[0]?.project_id;
         if (!projectId) throw new AppError("Invitation not found!", 404);
+
+        const invitee = result.rows[0].invitee;
+        await ActivityService.log(client, {
+            projectId, actorId: userId, action: "invite.cancelled", targetType: "invite", targetId: invitee,
+            targetLabel: (await client.query<{ name: string }>(`SELECT name FROM users WHERE id = $1`, [invitee])).rows[0]?.name
+        });
 
         const [project] = await loadProjects(client, [projectId]);
         return project;
@@ -541,14 +558,16 @@ async function cancelInvite(userId: number, inviteId: number): Promise<Project> 
 
 /** A member leaves the project. The owner can't leave — they delete it instead. */
 async function leave(projectId: number, userId: number): Promise<void> {
-    try {
-        const { isOwner } = await access(pool, projectId, userId);
+    await transaction(async (client) => {
+        const { isOwner } = await access(client, projectId, userId);
         if (isOwner) throw new AppError("The owner can't leave the project. Delete it instead.", 400);
 
-        await pool.query(`DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`, [projectId, userId]);
-    } catch (err) {
-        rethrow(err);
-    }
+        await client.query(`DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`, [projectId, userId]);
+        await ActivityService.log(client, {
+            projectId, actorId: userId, action: "member.left", targetType: "member", targetId: userId,
+            targetLabel: (await client.query<{ name: string }>(`SELECT name FROM users WHERE id = $1`, [userId])).rows[0]?.name
+        });
+    });
 }
 
 /* ---------- Links ---------- */
@@ -568,10 +587,13 @@ async function addLink(data: ProjectLinkInput): Promise<Project> {
             throw new AppError(`A project can have up to ${MAX_LINKS} links.`, 400);
         }
 
-        await client.query(
-            `INSERT INTO project_links (project_id, label, url, added_by) VALUES ($1, $2, $3, $4)`,
+        const inserted = await client.query<{ id: number }>(
+            `INSERT INTO project_links (project_id, label, url, added_by) VALUES ($1, $2, $3, $4) RETURNING id`,
             [projectId, label, url, userId]
         );
+        await ActivityService.log(client, {
+            projectId, actorId: userId, action: "link.added", targetType: "link", targetId: inserted.rows[0].id, targetLabel: label, summary: url
+        });
 
         const [project] = await loadProjects(client, [projectId]);
         return project;
@@ -583,8 +605,15 @@ async function removeLink(projectId: number, linkId: number, userId: number): Pr
     return transaction(async (client) => {
         await access(client, projectId, userId);
 
-        const result = await client.query(`DELETE FROM project_links WHERE id = $1 AND project_id = $2`, [linkId, projectId]);
+        const result = await client.query<{ label: string, url: string }>(
+            `DELETE FROM project_links WHERE id = $1 AND project_id = $2 RETURNING label, url`,
+            [linkId, projectId]
+        );
         if (result.rowCount !== 1) throw new AppError("Link not found!", 404);
+        await ActivityService.log(client, {
+            projectId, actorId: userId, action: "link.removed", targetType: "link", targetId: linkId,
+            targetLabel: result.rows[0].label, summary: result.rows[0].url
+        });
 
         const [project] = await loadProjects(client, [projectId]);
         return project;
