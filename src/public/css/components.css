@@ -875,3 +875,20 @@
     transform-origin: left;
     transition: width var(--dur-3) var(--ease-out);
 }
+
+/* ---------- Small buttons / wide modals ---------- */
+
+.btn-sm {
+    height: 26px;
+    padding: 0 9px;
+    font-size: var(--fs-xs);
+}
+
+.btn-sm svg {
+    width: 13px;
+    height: 13px;
+}
+
+.modal.modal-wide {
+    max-width: 720px;
+}

@@ -3,31 +3,48 @@ import { resConstructor } from "../util/res.constructor";
 import { authenticateToken } from "../middleware/auth.middleware";
 import { getAuthenticatedUserId } from "../util/auth.util";
 import { AppError } from "../util/app.error";
-import { pdfUpload, isPdf } from "../middleware/upload.middleware";
-import { ExamSummarySchema, QuizCreationSchema } from "../schemas/ai.schem";
+import { pdfUpload, isPdf, MAX_PDF_SIZE } from "../middleware/upload.middleware";
+import { ExamSummarySchema, FreeSummarySchema, QuizCreationSchema } from "../schemas/ai.schem";
 import { AIFileInput } from "../types/summaries/summary.types";
 import AIService from "../services/ai.service";
 import ExamService from "../services/exam.service";
 import SubjectService from "../services/subject.service";
 import UserService from "../services/user.service";
+import PDFService from "../services/pdf.service";
 
 const router = Router();
 
 const MAX_FILES = 5;
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+/** Uploaded PDFs and worksheets together, so one request stays a sane size. */
+const MAX_TOTAL_SIZE = 50 * 1024 * 1024; // 50 MB
 
-const uploadFiles = pdfUpload({ field: "additional_files", maxFiles: MAX_FILES, maxFileSize: MAX_FILE_SIZE });
+const uploadFiles = pdfUpload({ field: "additional_files", maxFiles: MAX_FILES, maxFileSize: MAX_PDF_SIZE, multiple: true });
 
-function getFiles(req: Request): AIFileInput[] {
-    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
-    if (files.some((file) => !isPdf(file.buffer))) {
+/**
+ * The PDFs sent with the request plus the worksheets the student picked from
+ * their collection.
+ */
+async function getFiles(req: Request, userId: number, worksheetIds: number[] = []): Promise<AIFileInput[]> {
+    const uploaded = (req.files as Express.Multer.File[] | undefined) ?? [];
+    if (uploaded.some((file) => !isPdf(file.buffer))) {
         throw new AppError("Only PDF files are supported!", 415);
     }
-    return files.map((file) => ({
-        originalname: file.originalname,
-        mimetype: file.mimetype,
-        buffer: file.buffer
-    }));
+
+    const files: AIFileInput[] = [
+        ...uploaded.map((file) => ({
+            originalname: file.originalname,
+            mimetype: file.mimetype,
+            buffer: file.buffer
+        })),
+        ...(await PDFService.getFiles(userId, worksheetIds))
+    ];
+
+    const total = files.reduce((sum, file) => sum + file.buffer.length, 0);
+    if (total > MAX_TOTAL_SIZE) {
+        throw new AppError("The attached PDFs are too large together (max 50 MB)!", 413);
+    }
+
+    return files;
 }
 
 async function getUser(userId: number) {
@@ -58,7 +75,7 @@ router.post("/exam-summary", authenticateToken, uploadFiles, async (req, res) =>
     const result = await AIService.generateExamSummary({
         provided_information,
         additional_data: body.additional_data,
-        additional_files: getFiles(req),
+        additional_files: await getFiles(req, userId, body.worksheetIds),
         user,
         exam
     });
@@ -68,6 +85,30 @@ router.post("/exam-summary", authenticateToken, uploadFiles, async (req, res) =>
 
     return res.status(200).json(
         resConstructor(req, false, true, "Successfully generated exam summary!", 200, { data })
+    );
+});
+
+/** Summary from plain text and topics; no exam or subject needed. */
+router.post("/summary", authenticateToken, uploadFiles, async (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    const { body } = FreeSummarySchema.parse({ body: req.body ?? {} });
+
+    const user = await getUser(userId);
+
+    const result = await AIService.generateSummary({
+        title: body.title,
+        text: body.text,
+        provided_information: body.provided_information,
+        additional_data: body.additional_data,
+        additional_files: await getFiles(req, userId, body.worksheetIds),
+        user
+    });
+
+    // Never send the user row (password hash, tokens) back to the client.
+    const { user: _user, ...data } = result;
+
+    return res.status(200).json(
+        resConstructor(req, false, true, "Successfully generated summary!", 200, { data })
     );
 });
 
@@ -84,7 +125,7 @@ router.post("/quiz", authenticateToken, uploadFiles, async (req, res) => {
     const result = await AIService.generatePracticeQuiz({
         provided_information: body.provided_information,
         additional_data: body.additional_data,
-        additional_files: getFiles(req),
+        additional_files: await getFiles(req, userId, body.worksheetIds),
         questions_needed: body.questions_needed,
         user,
         subject

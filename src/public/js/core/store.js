@@ -14,6 +14,13 @@ const state = {
     exams: [],
     worksheets: [],
     habits: [],
+    summaries: [],
+    quizzes: [],
+    projects: [],
+    projectInvites: [],
+    friends: [],
+    friendIncoming: [],
+    friendOutgoing: [],
     status: {}, // collection -> "idle" | "loading" | "ready" | "error"
 };
 
@@ -159,7 +166,7 @@ export async function loadCollection(collection, fetcher, { emptyOn = [404], tra
 }
 
 export function resetStore() {
-    for (const key of ["subjects", "homework", "exams", "worksheets", "habits"]) state[key] = [];
+    for (const key of ["subjects", "homework", "exams", "worksheets", "habits", "summaries", "quizzes", "projects", "projectInvites", "friends", "friendIncoming", "friendOutgoing"]) state[key] = [];
     state.status = {};
     emit("*");
 }
